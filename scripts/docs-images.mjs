@@ -41,6 +41,26 @@ const done = (page) => page.context().close(); // its pointer would show in the 
 const openGlaze = (page) => page.locator(`[data-pin="${threads.glaze.id}"]`).click();
 const dialog = (page) => page.locator("dialog[open]");
 
+/** On a phone: what a canvas shows, and beside it a box's other options, under ⋯. */
+async function onPhone(canvasId) {
+  const page = await priyaPage(browser, "light", { viewport: { width: 390, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.goto(`${base}/c/${canvasId}`);
+  const box = page.getByText("Order now", { exact: true });
+  await box.waitFor();
+  await wait(800);
+  const shots = [await page.screenshot()];
+  await box.tap();
+  await page.getByRole("toolbar", { name: "Selected item" }).getByRole("button", { name: "More", exact: true }).tap();
+  await wait(400);
+  shots.push(await page.screenshot());
+  await page.context().close();
+  const both = await browser.newPage({ viewport: { width: 860, height: 740 }, deviceScaleFactor: 2 });
+  const img = (shot) => `<img width="390" style="border-radius: 24px; box-shadow: 0 0 0 1px #d6d3d1" src="data:image/png;base64,${shot.toString("base64")}">`;
+  await both.setContent(`<body style="margin: 0; padding: 20px; display: flex; gap: 40px; background: #fff">${shots.map(img).join("")}</body>`);
+  await save("phone", both);
+  await both.close();
+}
+
 // Getting started: choosing a name.
 {
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2, colorScheme: "light" });
@@ -620,6 +640,7 @@ const dialog = (page) => page.locator("dialog[open]");
   await page.mouse.move(1200, 200);
   await wait(500);
   await save("named-colours", page);
+  await onPhone(canvas.id);
   await page.context().close();
 }
 
@@ -663,6 +684,7 @@ const dialog = (page) => page.locator("dialog[open]");
 // Components: a price card and two linked copies of it, one with its own words and one wider, on a canvas of its own. Last: Maya moves there.
 {
   const { Maya: maya } = people;
+  await wait(15_000); // the server lets one person make only so many canvases a minute
   const { canvas } = await maya.ask({ type: "canvas.create", name: "Workshop prices", template: "blank" });
   maya.send({ type: "hello", author: "Maya", canvasId: canvas.id });
   await wait(300);

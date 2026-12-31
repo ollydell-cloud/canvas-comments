@@ -1,4 +1,4 @@
-import { Tooltip } from "./Tooltip.js";
+import { BarButton, useNamed } from "./BarMenu.js";
 
 /** What the selected shape's options offer for components: by what it is, and what each button does (useComponents.ts). */
 export type ComponentOptions =
@@ -26,19 +26,14 @@ export function ComponentMark({ of, className }: { of: "component" | "copy"; cla
 
 interface Props {
   options: ComponentOptions;
-  /** The bar's look for a button. */
-  button: string;
   disabled: boolean;
 }
 
 /** The options bar's buttons for making a component and using its linked copies. */
-export function ComponentButtons({ options, button, disabled }: Props) {
+export function ComponentButtons({ options, disabled }: Props) {
+  const named = useNamed();
   const make = (label: string, detail: string, onClick: () => void, picture: React.ReactNode, off = false) => (
-    <Tooltip label={label} detail={detail}>
-      <button className={button} aria-label={label} disabled={disabled || off} onClick={onClick}>
-        {picture}
-      </button>
-    </Tooltip>
+    <BarButton label={label} detail={detail} disabled={disabled || off} onClick={onClick} icon={picture} />
   );
   const line = (d: string) => (
     <svg
@@ -67,7 +62,7 @@ export function ComponentButtons({ options, button, disabled }: Props) {
       return (
         <>
           {make("Add a linked copy", "It changes when this does", options.onAddCopy, line("M9.5 5.5l6.5 6.5-6.5 6.5L3 12zM19 4v6M16 7h6"))}
-          <span className="px-1.5 text-xs whitespace-nowrap text-muted">
+          <span className={`text-xs whitespace-nowrap text-muted ${named ? "block px-3 pb-1.5" : "px-1.5"}`}>
             {options.copies === 0 ? "No linked copies yet" : `${options.copies} linked ${options.copies === 1 ? "copy" : "copies"}`}
           </span>
         </>

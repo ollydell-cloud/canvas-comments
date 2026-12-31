@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ThemeButton } from "./theme.js";
+import { ThemeButton, useThemeChoice } from "./theme.js";
 import { type Canvas, type CanvasOptions, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
 import { AiAccessButton } from "./AccessTokens.js";
@@ -57,14 +57,14 @@ const GRID =
   "overflow-hidden rounded-md border border-line bg-bg bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] bg-size-[8px_8px]";
 
 /** "Live", "Connecting…", "Reconnecting…" or "Offline", with a coloured dot. */
-export function StatusLabel({ status }: { status: ConnectionStatus }) {
+export function StatusLabel({ status, short = false }: { status: ConnectionStatus; /** Only the dot while all's well. */ short?: boolean }) {
   return (
     <Tooltip side="bottom" label={`Connection: ${STATUS_TEXT[status]}`} detail={STATUS_DETAIL[status]}>
       <span role="status" aria-label="Connection">
         <span className={`mr-1 ${STATUS_DOT[status]}`} aria-hidden="true">
           ●
         </span>
-        {STATUS_TEXT[status]}
+        <span className={short && status === "open" ? "sr-only" : ""}>{STATUS_TEXT[status]}</span>
       </span>
     </Tooltip>
   );
@@ -706,6 +706,48 @@ interface CanvasMenuProps {
   onRenameHere?: () => void;
   /** On the canvas's own page: **Background and grid…** opens its options (CanvasOptionsDialog). */
   onOptionsHere?: () => void;
+  /** On phones, on the canvas's own page: what the top row has no room for (PageMenuItems). */
+  pageItems?: ReactNode;
+}
+
+const MENU_ITEM = "block w-full cursor-pointer px-3 py-1.5 text-left whitespace-nowrap enabled:hover:bg-fg/5 disabled:cursor-not-allowed disabled:opacity-50";
+
+/** On phones, the rest of the canvas page's top row, in its ⋯ menu. */
+export function PageMenuItems({
+  author,
+  signedIn,
+  onChange,
+  onHistory,
+  view,
+}: {
+  author: string;
+  signedIn: boolean;
+  onChange: () => void;
+  onHistory: () => void;
+  /** Where threads open, and to change it: only where both ways are offered. */
+  view: { pinned: boolean; onToggle: () => void } | null;
+}) {
+  const theme = useThemeChoice();
+  const item = (label: string, onClick: () => void) => (
+    <button role="menuitem" className={`${MENU_ITEM} pointer-coarse:py-2`} onClick={onClick}>
+      {label}
+    </button>
+  );
+  return (
+    <>
+      {item("History", onHistory)}
+      {view && item(view.pinned ? "Open threads in the panel" : "Open threads by their pins", view.onToggle)}
+      {/* Stays open, to go through the themes. */}
+      <button role="menuitem" data-stays className={`${MENU_ITEM} pointer-coarse:py-2`} onClick={theme.toNext}>
+        Theme: {theme.label}
+      </button>
+      <a role="menuitem" className={`${MENU_ITEM} pointer-coarse:py-2`} href="/docs/user-guide/" target="_blank" rel="noopener">
+        Help<span className="sr-only"> (opens in a new tab)</span>
+      </a>
+      {!signedIn && item("Change your name…", onChange)}
+      {item(`Sign out ${author}`, () => void signOut())}
+    </>
+  );
 }
 
 /**
@@ -715,7 +757,7 @@ interface CanvasMenuProps {
  * or unlock and delete it. On the dashboard it sits above the stretched link, so clicking it
  * doesn't open the canvas.
  */
-export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHere }: CanvasMenuProps) {
+export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHere, pageItems }: CanvasMenuProps) {
   const here = onRenameHere !== undefined;
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"rename" | "share" | "delete" | null>(null);
@@ -762,7 +804,7 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHe
         setOpen(false);
         onClick();
       }}
-      className={`block w-full cursor-pointer px-3 py-1.5 text-left whitespace-nowrap enabled:hover:bg-fg/5 disabled:cursor-not-allowed disabled:opacity-50 ${danger ? "text-danger" : ""}`}
+      className={`${MENU_ITEM} ${pageItems ? "pointer-coarse:py-2" : ""} ${danger ? "text-danger" : ""}`}
     >
       {label}
     </button>
@@ -788,17 +830,27 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHe
           ref={menu}
           id={menuId}
           role="menu"
-          className={`absolute top-full ${here ? "left-0" : "right-0"} z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg`}
+          className={`absolute top-full ${here ? "left-0" : "right-0"} z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg ${pageItems ? "short:grid short:w-max short:grid-cols-2" : ""}`}
         >
-          {!here && item("Open in new tab", () => window.open(url, "_blank", "noopener"))}
-          {!readOnly && item("Rename…", () => (onRenameHere ? onRenameHere() : setDialog("rename")), false, actions.disabled)}
-          {!readOnly && onOptionsHere && item("Background and grid…", onOptionsHere, false, actions.disabled)}
-          {item("Share…", () => shareCanvas(canvas.name, url, () => setDialog("share")))}
-          {actions.onCopyLink && item("Copy link", () => actions.onCopyLink?.(canvas))}
-          {item("Copy this canvas", () => actions.onCopy(canvas.id), false, actions.disabled)}
-          {item("Download as a file", download, false, actions.disabled)}
-          {owner && item(canvas.locked ? "Unlock" : "Lock", () => actions.onLock(canvas.id, !canvas.locked), false, actions.disabled)}
-          {owner && item("Delete…", () => setDialog("delete"), true, actions.disabled)}
+          <span className="block">
+            {!here && item("Open in new tab", () => window.open(url, "_blank", "noopener"))}
+            {!readOnly && item("Rename…", () => (onRenameHere ? onRenameHere() : setDialog("rename")), false, actions.disabled)}
+            {!readOnly && onOptionsHere && item("Background and grid…", onOptionsHere, false, actions.disabled)}
+            {item("Share…", () => shareCanvas(canvas.name, url, () => setDialog("share")))}
+            {actions.onCopyLink && item("Copy link", () => actions.onCopyLink?.(canvas))}
+            {item("Copy this canvas", () => actions.onCopy(canvas.id), false, actions.disabled)}
+            {item("Download as a file", download, false, actions.disabled)}
+            {owner && item(canvas.locked ? "Unlock" : "Lock", () => actions.onLock(canvas.id, !canvas.locked), false, actions.disabled)}
+            {owner && item("Delete…", () => setDialog("delete"), true, actions.disabled)}
+          </span>
+          {pageItems && (
+            <span
+              className="mt-1 block border-t border-line pt-1 short:mt-0 short:border-t-0 short:border-l short:pt-0"
+              onClick={(e) => (e.target as Element).closest("[role=menuitem]:not([data-stays])") && setOpen(false)}
+            >
+              {pageItems}
+            </span>
+          )}
         </span>
       )}
       {notice}
@@ -941,6 +993,9 @@ interface CanvasNameProps {
   onLock: (canvasId: string, locked: boolean) => boolean;
   onOptions: (canvasId: string, options: Partial<CanvasOptions>) => boolean;
   onDelete: (canvasId: string) => void;
+  /** On phones, where the top is one row: what goes between the name and ⋯ (who's here), and what goes in ⋯. */
+  beforeMenu?: ReactNode;
+  pageItems?: ReactNode;
 }
 
 /**
@@ -948,7 +1003,7 @@ interface CanvasNameProps {
  * rename and background and grid (anyone, unless it's locked), share, and lock or delete (its owner). On a locked
  * canvas it shows "Locked".
  */
-export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock, onOptions, onDelete, onCopy }: CanvasNameProps) {
+export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock, onOptions, onDelete, onCopy, beforeMenu, pageItems }: CanvasNameProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [options, setOptions] = useState(false);
   const owner = canvas !== null && canvas.createdBy === me;
@@ -981,15 +1036,15 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
               setEditing(null);
             }
           }}
-          className="w-64 max-w-full rounded-md border border-line bg-card px-1.5 text-lg leading-7 font-bold focus:outline-2 focus:-outline-offset-1 focus:outline-accent"
+          className="-my-px w-64 max-w-full rounded-md border border-line bg-card px-1.5 text-lg leading-7 font-bold focus:outline-2 focus:-outline-offset-1 focus:outline-accent"
         />
       </form>
     );
   }
 
   return (
-    <span className="flex min-w-0 items-baseline gap-2">
-      <h1 className="m-0 truncate text-lg leading-7 font-bold" title={canvas?.name}>
+    <span className={`flex min-w-0 gap-2 ${pageItems ? "flex-1 items-center" : "items-baseline"}`}>
+      <h1 className={`m-0 truncate text-lg leading-7 font-bold ${beforeMenu ? "mr-auto" : ""}`} title={canvas?.name}>
         {canvas?.name ?? "…"}
       </h1>
       {canvas?.locked && (
@@ -999,6 +1054,7 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
           </span>
         </Tooltip>
       )}
+      {beforeMenu}
       {canvas && (
         <CanvasMenu
           canvas={canvas}
@@ -1006,6 +1062,7 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
           actions={{ me, disabled, onRename, onLock, onDelete, onCopy }}
           onRenameHere={() => setEditing(canvas.name)}
           onOptionsHere={() => setOptions(true)}
+          pageItems={pageItems}
         />
       )}
       {canvas && (

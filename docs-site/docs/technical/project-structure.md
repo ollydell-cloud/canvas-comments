@@ -234,6 +234,7 @@ sidebar_label: Project structure
 │       ├── useClipboard.ts    Copy, paste and files dropped on a canvas: what each is, for the canvas page to add
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
 │       ├── CanvasToolbar.tsx  The canvas's tools, down the left (CanvasToolbar), and what the tool or selection can change (ContextToolbar)
+│       ├── BarMenu.tsx        What that bar is made of: its buttons, its menus, and on phones its panel for the rest
 │       ├── DiagramEditor.tsx  The diagram editor: Mermaid text beside a live preview, saved as you type; Download .mmd
 │       ├── Tooltip.tsx        Formatted tooltips: a control's name, shortcut keys and a hint
 │       ├── CloseButton.tsx    The × that closes every panel, dialog and open thread
@@ -301,7 +302,7 @@ sidebar_label: Project structure
 │       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once they arrive (a failure asked again)
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
-│       ├── media.ts           useMediaQuery(), and the WIDE and TOUCH queries (phones, touch screens)
+│       ├── media.ts           useMediaQuery(), and the WIDE, PHONE and TOUCH queries (phones, touch screens)
 │       ├── WidgetPage.tsx     A live data widget on its own page (/widgets/<feed id>), watched with feed.watch
 │       ├── WidgetsIndex.tsx   The widgets page (/widgets): every feed by kind, aircraft near every airport, Find a widget
 │       ├── WidgetCard.tsx     A feed as a card linking to its page, on the dashboard and the widgets page

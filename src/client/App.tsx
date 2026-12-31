@@ -26,7 +26,7 @@ import { PlaybackBar } from "./PlaybackBar.js";
 import { HistoryPanel } from "./HistoryPanel.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
-import { CanvasIndex, CanvasName, ChangeName, HelpLink, NotFound, StatusLabel, openCopy } from "./CanvasIndex.js";
+import { CanvasIndex, CanvasName, PageMenuItems, ChangeName, HelpLink, NotFound, StatusLabel, openCopy } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { AccountsContext, Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
@@ -44,7 +44,7 @@ import { btnLink, btnSecondary } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
 import { undoesTyping } from "./keys.js";
-import { WIDE, useMediaQuery } from "./media.js";
+import { PHONE, WIDE, useMediaQuery, usePhone } from "./media.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { WidgetsIndex } from "./WidgetsIndex.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
@@ -261,10 +261,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // My own colour applies straight away, before the server echoes it back.
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const connected = rt.status === "open";
-  const [showComments, setShowComments] = useState(() => window.matchMedia(WIDE).matches);
+  const [showComments, setShowComments] = useState(() => window.matchMedia(WIDE).matches && !window.matchMedia(PHONE).matches);
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === "pinned" ? "pinned" : "panel"));
   // Narrower screens always use the panel, over the canvas: a card beside a pin would cover most of a phone.
   const wide = useMediaQuery(WIDE);
+  const phone = usePhone();
+  /** Room for the assistant's and the layers' buttons at the left; else they're round ones at the right. */
+  const roomy = wide && !phone;
   /** Pinned view: the panel is rolled up to its filters; this unrolls the list under them. */
   const [listOpen, setListOpen] = useState(false);
   const chooseView = (next: View) => {
@@ -1775,6 +1778,43 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     onPlay: steps.length > 0 ? playbackToggle : null,
   };
 
+  /** Who's here. */
+  const people = (
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
+      {/* Each avatar has its own tooltip (PersonButton); the count lists everyone. */}
+      <span className="flex -space-x-1">
+        {rt.online.slice(0, MAX_ONLINE_AVATARS).map((name) => (
+          <PersonButton key={name} name={name} className="rounded-full">
+            <Avatar name={name} size="sm" className="ring-2 ring-card" titled={false} />
+          </PersonButton>
+        ))}
+      </span>
+      <Tooltip side="bottom" label={`${rt.online.length} online`} detail={rt.online.join(", ")}>
+        <span>
+          {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS} </span>}
+          <span className="compact:sr-only">{rt.online.length} online</span>
+          <span className="sr-only">: {rt.online.join(", ")}</span>
+        </span>
+      </Tooltip>
+    </span>
+  );
+  const commentsButton = !pinnedView && (
+    <Tooltip
+      side="bottom"
+      label={showComments ? "Hide the comments panel" : "Show the comments panel"}
+      detail={showComments ? "More room for the canvas" : `${openCount} open`}
+    >
+      {/* Narrow screens have a button on the canvas instead, within reach of a thumb. */}
+      <button
+        className={`${btnSecondary} max-md:hidden`}
+        onClick={() => setShowComments((v) => !v)}
+        aria-expanded={showComments}
+        aria-controls="comments-panel"
+      >
+        {showComments ? "Hide comments" : `Comments (${openCount})`}
+      </button>
+    </Tooltip>
+  );
   const assistantToggle = rt.canvas && !playback && (
     <AssistantButton ref={assistantButton} open={showAssistant} answering={rt.assistants.some((a) => a.pending)} onClick={toggleAssistant} />
   );
@@ -1788,8 +1828,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         <PersonContext value={setPerson}>
           <MentionsContext value={mentionables}>
             <div className="flex h-dvh flex-col">
-              <header className="z-40 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5 compact:gap-y-1.5 compact:py-2">
-                <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
+              <header className="z-40 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5 compact:py-2">
+                <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 compact:flex-1">
                   <Tooltip side="bottom" label="Dashboard" detail="All canvases">
                     <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
                       Dashboard
@@ -1808,91 +1848,75 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     onOptions={changes.setCanvasOptions}
                     onDelete={(id) => rt.deleteCanvas(id) && navigate(DASHBOARD)}
                     onCopy={(id) => openCopy(rt.copyCanvas(id))}
+                    beforeMenu={
+                      phone && (
+                        <span className="flex shrink-0 items-center gap-3 text-[13px] text-muted">
+                          <StatusLabel status={rt.status} short />
+                          {people}
+                          {commentsButton}
+                        </span>
+                      )
+                    }
+                    pageItems={
+                      phone && (
+                        <PageMenuItems
+                          author={author}
+                          signedIn={signedIn}
+                          onChange={onChange}
+                          onHistory={() => setShowHistory(true)}
+                          view={wide ? { pinned: view === "pinned", onToggle: () => chooseView(view === "pinned" ? "panel" : "pinned") } : null}
+                        />
+                      )
+                    }
                   />
                 </nav>
-                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
-                  <StatusLabel status={rt.status} />
-                  <span className="flex items-center gap-1.5 whitespace-nowrap">
-                    {/* Each avatar has its own tooltip (PersonButton); the count lists everyone. */}
-                    <span className="flex -space-x-1">
-                      {rt.online.slice(0, MAX_ONLINE_AVATARS).map((name) => (
-                        <PersonButton key={name} name={name} className="rounded-full">
-                          <Avatar name={name} size="sm" className="ring-2 ring-card" titled={false} />
-                        </PersonButton>
-                      ))}
+                {!phone && (
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
+                    <StatusLabel status={rt.status} />
+                    {people}
+                    <span className="flex items-center gap-1.5 whitespace-nowrap">
+                      <Avatar name={author} size="sm" titled={false} />
+                      <span>{author} · </span>
+                      <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
                     </span>
-                    <Tooltip side="bottom" label={`${rt.online.length} online`} detail={rt.online.join(", ")}>
-                      <span>
-                        {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS} </span>}
-                        <span className="compact:sr-only">{rt.online.length} online</span>
-                        <span className="sr-only">: {rt.online.join(", ")}</span>
-                      </span>
-                    </Tooltip>
-                  </span>
-                  <span className="flex items-center gap-1.5 whitespace-nowrap">
-                    <Avatar name={author} size="sm" titled={false} className="compact:hidden" />
-                    {/* On small screens, only change and sign out: the name is in the tooltips, and room is short. */}
-                    <span className="compact:sr-only">{author} · </span>
-                    <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
-                  </span>
-                  {wide && (
-                    <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
-                      <span>Threads in</span>
-                      <div className="flex rounded-lg border border-line bg-bg p-0.5">
-                        {(
-                          [
-                            ["panel", "Panel", "Open threads in the side panel"],
-                            ["pinned", "Pinned", "Open threads beside their pin on the canvas"],
-                          ] as const
-                        ).map(([key, label, title]) => (
-                          <Tooltip key={key} side="bottom" label={label} detail={title}>
-                            <button
-                              aria-pressed={view === key}
-                              onClick={() => chooseView(key)}
-                              className={`cursor-pointer rounded-md px-2 py-0.5 ${view === key ? "bg-card text-fg shadow-sm" : "hover:text-fg"}`}
-                            >
-                              {label}
-                            </button>
-                          </Tooltip>
-                        ))}
+                    {wide && (
+                      <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
+                        <span>Threads in</span>
+                        <div className="flex rounded-lg border border-line bg-bg p-0.5">
+                          {(
+                            [
+                              ["panel", "Panel", "Open threads in the side panel"],
+                              ["pinned", "Pinned", "Open threads beside their pin on the canvas"],
+                            ] as const
+                          ).map(([key, label, title]) => (
+                            <Tooltip key={key} side="bottom" label={label} detail={title}>
+                              <button
+                                aria-pressed={view === key}
+                                onClick={() => chooseView(key)}
+                                className={`cursor-pointer rounded-md px-2 py-0.5 ${view === key ? "bg-card text-fg shadow-sm" : "hover:text-fg"}`}
+                              >
+                                {label}
+                              </button>
+                            </Tooltip>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                  <Tooltip side="bottom" label="History" detail="Everything that has changed on this canvas">
-                    <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowHistory(true)} aria-haspopup="dialog">
-                      History
-                    </button>
-                  </Tooltip>
-                  <Tooltip side="bottom" label="Keyboard shortcuts" keys={["?"]}>
-                    {/* Not on phones, which have no keyboard to use them with. */}
-                    <button
-                      className="cursor-pointer text-muted hover:text-accent compact:hidden"
-                      onClick={() => setShowShortcuts(true)}
-                      aria-haspopup="dialog"
-                    >
-                      Shortcuts
-                    </button>
-                  </Tooltip>
-                  <ThemeButton />
-                  <HelpLink href="/docs/user-guide/" />
-                  {!pinnedView && (
-                    <Tooltip
-                      side="bottom"
-                      label={showComments ? "Hide the comments panel" : "Show the comments panel"}
-                      detail={showComments ? "More room for the canvas" : `${openCount} open`}
-                    >
-                      {/* Narrow screens have a button on the canvas instead, within reach of a thumb. */}
-                      <button
-                        className={`${btnSecondary} max-md:hidden`}
-                        onClick={() => setShowComments((v) => !v)}
-                        aria-expanded={showComments}
-                        aria-controls="comments-panel"
-                      >
-                        {showComments ? "Hide comments" : `Comments (${openCount})`}
+                    )}
+                    <Tooltip side="bottom" label="History" detail="Everything that has changed on this canvas">
+                      <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowHistory(true)} aria-haspopup="dialog">
+                        History
                       </button>
                     </Tooltip>
-                  )}
-                </div>
+                    <Tooltip side="bottom" label="Keyboard shortcuts" keys={["?"]}>
+                      <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowShortcuts(true)} aria-haspopup="dialog">
+                        Shortcuts
+                      </button>
+                    </Tooltip>
+                    <ThemeButton />
+                    <HelpLink href="/docs/user-guide/" />
+                    {commentsButton}
+                  </div>
+                )}
               </header>
 
               <div className="relative flex min-h-0 flex-1">
@@ -1924,7 +1948,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       wallpaper={rt.canvas?.wallpaper ?? null}
                       grid={rt.canvas?.grid}
                       snap={snap}
-                      controls={!playback && wide && <LayersButton open={showLayers} onClick={toggleLayers} />}
+                      controls={!playback && roomy && <LayersButton open={showLayers} onClick={toggleLayers} />}
                       noteItems={noteItems}
                       notes={
                         <CopyDrag
@@ -2159,9 +2183,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     </p>
                   )}
 
-                  {/* The tools and, under them, undo and redo: down the left of the canvas, above the zoom controls. On short screens (phones in
-                    landscape) the tools are in three columns with undo beside them; it scrolls only if even that doesn't fit. */}
-                  <div className="pointer-events-none absolute top-0 bottom-14 left-0 z-10 flex flex-col items-start gap-2 overflow-y-auto p-4 [scrollbar-width:none] short:flex-row">
+                  {/* The tools and, under them, undo and redo: down the left of the canvas, above the zoom controls. On phones on their
+                    side the tools are in two columns with undo beside them. It scrolls if they don't fit, but on phones, where they do, it must not cut off the
+                    menu under More. */}
+                  <div className="pointer-events-none absolute top-0 bottom-14 left-0 z-10 flex flex-col items-start gap-2 overflow-y-auto p-4 [scrollbar-width:none] compact:overflow-visible compact:has-aria-expanded:z-30 short:flex-row">
                     {rt.canvas && !readOnly && !playback && (
                       <div className="pointer-events-auto">
                         <CanvasToolbar
@@ -2177,7 +2202,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         />
                       </div>
                     )}
-                    {wide && assistantToggle && <div className="pointer-events-auto">{assistantToggle}</div>}
+                    {roomy && assistantToggle && <div className="pointer-events-auto">{assistantToggle}</div>}
                     <div className="pointer-events-auto">
                       <UndoButtons
                         undoLabel={tool === "pen" && pen.points > 0 ? "last point" : changes.undoLabel}
@@ -2203,7 +2228,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     />
                   )}
                   {/* On phones the tools already fill the left: above the comments' button instead. */}
-                  {!wide && !showAssistant && assistantToggle && <div className="absolute right-4 bottom-16 z-10">{assistantToggle}</div>}
+                  {!roomy && !showAssistant && assistantToggle && <div className="absolute right-4 bottom-16 z-10">{assistantToggle}</div>}
                   {!pinnedView && !showComments && rt.canvas && (
                     // Narrow screens: the comments panel's button, at the bottom right where a thumb reaches it.
                     <button
@@ -2239,12 +2264,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   )}
                   {rt.canvas && !readOnly && !playback && !moving && (
                     // What the tool or selection can change: at the bottom where there's room, centred in the space right of the zoom
-                    // controls so a long bar (a shape's) doesn't cover them; at the top on narrow canvases, clear of the tools at the left.
+                    // controls so a long bar (a shape's) doesn't cover them; at the top on narrow canvases and phones, clear of the tools at the left.
                     // Hidden while moving a thread, whose bar is there.
                     <div
-                      className={`pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] small-phone:pl-[6.5rem] short:pl-[15rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem] ${
-                        showAssistant ? "@min-[57rem]:pr-[25.5rem]" : ""
-                      } ${showLayers ? "short:pr-[19.5rem]" : ""}`}
+                      className={`pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-(--bar-right) pl-(--bar-left) [--bar-left:4.5rem] [--bar-right:1rem] compact:has-aria-expanded:z-20 short:[--bar-left:9.75rem] roomy:@min-[57rem]:top-auto roomy:@min-[57rem]:bottom-4 roomy:@min-[57rem]:[--bar-left:15rem] ${
+                        showAssistant ? "roomy:@min-[57rem]:[--bar-right:25.5rem]" : ""
+                      } ${showLayers ? "short:[--bar-right:19.5rem]" : ""}`}
                     >
                       {/* At most as wide as the room: a long bar (a shape's options on a phone) wraps instead of covering the tools. */}
                       <div className="pointer-events-auto max-w-full">
@@ -2322,7 +2347,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     </div>
                   )}
                   {/* On phones, above the assistant's button. */}
-                  {!wide && !showLayers && !showAssistant && rt.canvas && !playback && (
+                  {!roomy && !showLayers && !showAssistant && rt.canvas && !playback && (
                     <div className="absolute right-4 bottom-28 z-10">
                       <LayersButton round open={false} onClick={toggleLayers} />
                     </div>

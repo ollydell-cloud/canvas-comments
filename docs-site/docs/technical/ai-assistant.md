@@ -86,7 +86,7 @@ Stored like the other items, in `<DATA_DIR>/assistants/<canvasId>.json` by `Assi
 
 `AssistantPanel` is part of the app's interface, not of the canvas: it's in `<main>` beside `InfiniteCanvas`, at the bottom right.
 
-- **Open or closed** is each person's own (`showAssistant` in `Board`): `AssistantButton` in `CanvasToolbar.tsx`, under the tools (above the **Comments** button under 768 px), or the `A` key, also on a locked canvas, where the panel is read only. It's hidden during playback. In **Pinned** view it goes below the rolled-up comments, and opening the panel or that list closes the other.
+- **Open or closed** is each person's own (`showAssistant` in `Board`): `AssistantButton` in `CanvasToolbar.tsx`, under the tools (at the bottom right on phones and under 768 px), or the `A` key, also on a locked canvas, where the panel is read only. It's hidden during playback. In **Pinned** view it goes below the rolled-up comments, and opening the panel or that list closes the other.
 - **The conversation** is the canvas's. The first question starts it (`assistant.create`, then `assistant.ask`), with the service chosen, or the first one the person can ask. Two people asking first at the same moment start two.
 - **Several conversations,** from when assistants were items, are chosen from a list. `mainConversation()` picks the first shown: the oldest with something in it. The one asked in, cleared or chosen is kept (`chosenId`).
 - **A question half written** is kept while the panel is closed: the panel stays mounted and only renders nothing.

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Arrange } from "../shared/layers.js";
 import { ALIGNS, type Align, DISTRIBUTES, type Distribute } from "../shared/arrange.js";
 import { MAC } from "./UndoButtons.js";
@@ -35,6 +35,8 @@ import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
 import { ERASER_SIZE_NAMES, HIGHLIGHTER_COLORS, HIGHLIGHTER_HEX, HIGHLIGHTER_NAMES, HIGHLIGHTER_SIZE_NAMES } from "./canvas/Strokes.js";
 import { useDragCursor } from "./dragCursor.js";
+import { BarButton, BarMenu, BarPanel, BarSection, BUTTON, MORE_ICON, ROW, useNamed } from "./BarMenu.js";
+import { usePhone } from "./media.js";
 import { ComponentButtons, type ComponentOptions } from "./ComponentButtons.js";
 import { Tooltip } from "./Tooltip.js";
 import { byName, NAME_FIELD, nameOf } from "../shared/colours.js";
@@ -326,12 +328,14 @@ const TOOLS: {
   },
 ];
 
-const BUTTON =
-  "grid size-9 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg aria-pressed:bg-accent aria-pressed:text-white disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+/** The tools a phone shows, in this order; the rest are behind **More**. */
+const PHONE_TOOLS: Tool[] = ["select", "comment", "note", "text", "shape", "frame"];
+const ON_PHONES = PHONE_TOOLS.map((tool) => TOOLS.find((t) => t.tool === tool)!);
+const UNDER_MORE = TOOLS.filter((t) => !PHONE_TOOLS.includes(t.tool));
 
 /**
  * The canvas's tools, a vertical bar at the left of the canvas: select, sticky note, diagram,
- * widget, 3D model, checklist, video, highlighter, eraser and comment. Each tool but Select, Pen, Highlighter and Eraser can also be dragged onto the canvas. What
+ * widget, 3D model, checklist, video, highlighter, eraser and comment, or on phones the six used most and **More**. Each tool but Select, Pen, Highlighter and Eraser can also be dragged onto the canvas. What
  * the chosen tool or the selection can change is in `ContextToolbar`.
  */
 export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onPlace }: Props) {
@@ -348,6 +352,7 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
     y: number;
     ok: boolean;
   } | null>(null);
+  const phone = usePhone();
   const dragCursor = useDragCursor();
   /** A drag ends with a click on the button it started from: that click isn't a choice of tool. */
   const dragged = useRef(false);
@@ -390,12 +395,12 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
       role="toolbar"
       aria-label="Canvas tools"
       aria-orientation="vertical"
-      className="flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg compact:gap-0.5 snug:gap-0 small-phone:grid small-phone:grid-cols-2 small-phone:rounded-3xl short:grid short:grid-cols-3 short:rounded-3xl"
+      className="relative z-10 flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg compact:gap-0.5 snug:gap-0 short:grid short:grid-cols-2 short:rounded-3xl"
     >
-      {TOOLS.map((t) => (
+      {(phone ? ON_PHONES : TOOLS).map((t) => (
         <Tooltip key={t.tool} side="right" label={t.label} keys={[t.key]} detail={t.title}>
           <button
-            // A little smaller on phones and short laptop screens, so the tools, the assistant and undo fit above the zoom controls (in two columns on small phones, three on short screens).
+            // A little smaller on phones and short laptop screens, so the tools, the assistant and undo fit above the zoom controls (in two columns on a phone on its side).
             className={`${BUTTON} compact:size-8 snug:size-8 low:size-7 ${placeable(t.tool) ? "touch-none" : ""}`}
             aria-pressed={tool === t.tool}
             onClick={(e) => onClick(e, t.tool)}
@@ -412,6 +417,7 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
           </button>
         </Tooltip>
       ))}
+      {phone && <MoreTools tool={tool} onClick={onClick} disabled={disabled} />}
       {ghost && (
         // What will be added, under the pointer while dragging. Not hit by the pointer, so the drop finds the canvas.
         <div
@@ -441,6 +447,37 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
         </div>
       )}
     </div>
+  );
+}
+
+/** On phones, the tools used less, by name. Its button shows the one that's chosen. */
+function MoreTools({ tool, onClick, disabled }: { tool: Tool; onClick: (e: React.MouseEvent<HTMLButtonElement>, tool: Tool) => void; disabled: boolean }) {
+  const chosen = UNDER_MORE.find((t) => t.tool === tool);
+  return (
+    <BarMenu
+      label={chosen ? `More tools: ${chosen.label}` : "More tools"}
+      button={`${BUTTON} compact:size-8 ${chosen ? "bg-accent text-white hover:bg-accent" : ""}`}
+      disabled={disabled}
+      beside
+      icon={
+        chosen ? (
+          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+            {chosen.icon}
+          </svg>
+        ) : (
+          MORE_ICON
+        )
+      }
+    >
+      {UNDER_MORE.map((t) => (
+        <button key={t.tool} role="menuitem" className={ROW} aria-current={t.tool === tool || undefined} onClick={(e) => onClick(e, t.tool)}>
+          <svg className="size-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            {t.icon}
+          </svg>
+          {t.label}
+        </button>
+      ))}
+    </BarMenu>
   );
 }
 
@@ -494,6 +531,8 @@ export function AssistantButton({
  * (or of new notes with the Sticky note tool), the model of a 3D model, the feed of a widget, a
  * diagram's or checklist's Edit, a video's link, and, for anything selected, Arrange and Delete. Nothing when there's nothing
  * to change: the Select, Diagram, Checklist, Video and Comment tools with nothing selected.
+ *
+ * On phones a selected item's bar is one line: its colour, edit and delete, and the rest under ⋯.
  */
 export function ContextToolbar({
   tool,
@@ -547,6 +586,7 @@ export function ContextToolbar({
   onArrange,
   disabled,
 }: ContextProps) {
+  const onPhone = usePhone();
   const shown = selectedNote?.color ?? color;
   const deleteLabel = selectedShape
     ? `Delete ${shapeName(selectedShape).toLowerCase()}`
@@ -576,6 +616,7 @@ export function ContextToolbar({
     selectedImage ||
     selectedShape
   );
+  const phone = onPhone && anySelected;
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
   const shownModel = selectedModel?.name ? modelName(selectedModel) : (modelAsset(shownAsset)?.name ?? shownAsset);
   /** Still being made to order (or it couldn't be): there's no model to change or edit yet. */
@@ -612,6 +653,29 @@ export function ContextToolbar({
     !forFrame
   )
     return null;
+
+  const remove = (
+    <Tooltip label={deleteLabel} keys={["Delete"]}>
+      <button className={BUTTON} onClick={onDelete} disabled={disabled} aria-label={deleteLabel}>
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+  const order = <ArrangeMenu arrange={disabled ? null : arrange} onArrange={onArrange} button={BUTTON} />;
+  const download = selectedDiagram && (
+    <BarButton
+      label="Download .mmd"
+      detail="The diagram's Mermaid text, as a file"
+      onClick={() => onDownloadDiagram(selectedDiagram.source)}
+      icon={
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      }
+    />
+  );
 
   return (
     <div
@@ -653,34 +717,36 @@ export function ContextToolbar({
         </div>
       ) : forHighlighter ? (
         <>
-          <div
-            role="radiogroup"
-            aria-label={selectedStroke ? "Colour of the selected highlight" : "Highlighter colour"}
-            className="flex items-center gap-1 @max-[30rem]:gap-0"
-          >
-            {HIGHLIGHTER_COLORS.map((c, i) => (
-              <Tooltip
-                key={c}
-                label={HIGHLIGHTER_NAMES[c]}
-                keys={[String(i + 1)]}
-                detail={selectedStroke ? "Colour of the selected highlight" : "Highlighter colour"}
-              >
-                <button
-                  role="radio"
-                  aria-checked={shownHighlight === c}
-                  aria-label={HIGHLIGHTER_NAMES[c]}
-                  disabled={disabled}
-                  onClick={() => onHighlighterColor(c)}
-                  className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40 @max-[30rem]:size-[26px]"
+          <Colours phone={phone} now={HIGHLIGHTER_HEX[shownHighlight]} disabled={disabled}>
+            <div
+              role="radiogroup"
+              aria-label={selectedStroke ? "Colour of the selected highlight" : "Highlighter colour"}
+              className="flex items-center gap-1 @max-[30rem]:gap-0"
+            >
+              {HIGHLIGHTER_COLORS.map((c, i) => (
+                <Tooltip
+                  key={c}
+                  label={HIGHLIGHTER_NAMES[c]}
+                  keys={[String(i + 1)]}
+                  detail={selectedStroke ? "Colour of the selected highlight" : "Highlighter colour"}
                 >
-                  <span
-                    className={`size-5 rounded-full border border-black/15 ${shownHighlight === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
-                    style={{ backgroundColor: HIGHLIGHTER_HEX[c] }}
-                  />
-                </button>
-              </Tooltip>
-            ))}
-          </div>
+                  <button
+                    role="radio"
+                    aria-checked={shownHighlight === c}
+                    aria-label={HIGHLIGHTER_NAMES[c]}
+                    disabled={disabled}
+                    onClick={() => onHighlighterColor(c)}
+                    className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40 @max-[30rem]:size-[26px] @max-[23rem]:size-6"
+                  >
+                    <span
+                      className={`size-5 rounded-full border border-black/15 ${shownHighlight === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
+                      style={{ backgroundColor: HIGHLIGHTER_HEX[c] }}
+                    />
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+          </Colours>
           {!selectedStroke && (
             <>
               <span className="mx-1 h-6 w-px bg-line @max-[30rem]:mx-0.5" />
@@ -698,7 +764,7 @@ export function ContextToolbar({
                       aria-label={HIGHLIGHTER_SIZE_NAMES[i]}
                       disabled={disabled}
                       onClick={() => onHighlighterSize(i)}
-                      className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-bg aria-checked:bg-accent/15 disabled:cursor-default disabled:opacity-40 @max-[30rem]:size-[26px]"
+                      className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-bg aria-checked:bg-accent/15 disabled:cursor-default disabled:opacity-40 @max-[30rem]:size-[26px] @max-[23rem]:size-6"
                     >
                       <span
                         className="rounded-full"
@@ -730,6 +796,7 @@ export function ContextToolbar({
           editingLook={editingShapeLook}
           frameHasColours={frameHasColours}
           disabled={disabled}
+          phone={phone ? { remove, order } : null}
         />
       ) : selectedImage ? (
         <Tooltip label="Open full size" detail="The picture on its own, in a new tab">
@@ -782,7 +849,7 @@ export function ContextToolbar({
             detail={selectedModel ? "Another from the library, or your own file" : "Choose from the 3D model library, or upload your own"}
           >
             <button
-              className="flex h-8 w-[11.75rem] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-card pr-3 pl-1 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
+              className="flex h-8 w-[11.75rem] compact:w-32 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-card pr-3 pl-1 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
               onClick={onBrowseModels}
               disabled={disabled || unmade}
               aria-haspopup="dialog"
@@ -825,7 +892,7 @@ export function ContextToolbar({
             disabled={disabled}
             value={feedId}
             onChange={(e) => onWidgetFeed(e.target.value)}
-            className="h-8 w-[11.75rem] cursor-pointer rounded-full border border-line bg-card px-3 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
+            className="h-8 w-[11.75rem] compact:w-32 cursor-pointer rounded-full border border-line bg-card px-3 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
           >
             {feedOptions.map((f) => (
               <option key={f.id} value={f.id}>
@@ -843,53 +910,81 @@ export function ContextToolbar({
               </svg>
             </button>
           </Tooltip>
-          <Tooltip label="Download .mmd" detail="The diagram's Mermaid text, as a file">
-            <button className={BUTTON} onClick={() => onDownloadDiagram(selectedDiagram.source)} aria-label="Download diagram as .mmd">
-              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </Tooltip>
+          {!phone && download}
         </>
       ) : (
-        <div role="radiogroup" aria-label={selectedNote ? "Colour of the selected note" : "Colour of new notes"} className="flex items-center gap-1">
-          {NOTE_COLORS.map((c, i) => (
-            <Tooltip key={c} label={NOTE_NAMES[c]} keys={[String(i + 1)]} detail={selectedNote ? "Colour of the selected note" : "Colour of new notes"}>
-              <button
-                role="radio"
-                aria-checked={shown === c}
-                aria-label={NOTE_NAMES[c]}
-                disabled={disabled}
-                onClick={() => onColor(c)}
-                className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
-              >
-                <span
-                  className={`size-5 rounded-full border border-black/15 ${shown === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
-                  style={{ backgroundColor: NOTE_HEX[c] }}
-                />
-              </button>
-            </Tooltip>
-          ))}
-        </div>
+        <Colours phone={phone} now={NOTE_HEX[shown]} disabled={disabled}>
+          <div role="radiogroup" aria-label={selectedNote ? "Colour of the selected note" : "Colour of new notes"} className="flex items-center gap-1">
+            {NOTE_COLORS.map((c, i) => (
+              <Tooltip key={c} label={NOTE_NAMES[c]} keys={[String(i + 1)]} detail={selectedNote ? "Colour of the selected note" : "Colour of new notes"}>
+                <button
+                  role="radio"
+                  aria-checked={shown === c}
+                  aria-label={NOTE_NAMES[c]}
+                  disabled={disabled}
+                  onClick={() => onColor(c)}
+                  className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
+                >
+                  <span
+                    className={`size-5 rounded-full border border-black/15 ${shown === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
+                    style={{ backgroundColor: NOTE_HEX[c] }}
+                  />
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+        </Colours>
       )}
-      {component && !selectedShape && <ComponentButtons options={component} button={BUTTON} disabled={disabled} />}
-      {anySelected && (
+      {phone && !selectedShape ? (
         <>
-          <span className="mx-1 h-6 w-px bg-line" />
-          {/* A frame is always under the rest. */}
-          {selectedShape?.type !== "frame" && <ArrangeMenu arrange={disabled ? null : arrange} onArrange={onArrange} button={BUTTON} />}
-          <Tooltip label={deleteLabel} keys={["Delete"]}>
-            <button className={BUTTON} onClick={onDelete} disabled={disabled} aria-label={deleteLabel}>
-              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </Tooltip>
+          {remove}
+          <BarPanel label="More" icon={MORE_ICON}>
+            {download}
+            {component && <ComponentButtons options={component} disabled={disabled} />}
+            {order}
+          </BarPanel>
         </>
+      ) : (
+        !phone && (
+          <>
+            {component && !selectedShape && <ComponentButtons options={component} disabled={disabled} />}
+            {anySelected && (
+              <>
+                <span className="mx-1 h-6 w-px bg-line" />
+                {/* A frame is always under the rest. */}
+                {selectedShape?.type !== "frame" && order}
+                {remove}
+              </>
+            )}
+          </>
+        )
       )}
     </div>
   );
 }
+
+/** Colours to choose from: as they are, or on phones behind a button that shows the one it has. */
+function Colours({ phone, now, disabled, children }: { phone: boolean; now: string | null; disabled: boolean; children: ReactNode }) {
+  if (!phone) return children;
+  return (
+    <BarPanel
+      label="Colour"
+      picks
+      disabled={disabled}
+      icon={
+        <span
+          className={`size-5 rounded-full border border-line ${now === null ? NO_COLOUR : ""}`}
+          style={now ? { backgroundColor: now } : undefined}
+          aria-hidden="true"
+        />
+      }
+    >
+      {children}
+    </BarPanel>
+  );
+}
+/** A red line across, for no colour, or the default one. */
+const NO_COLOUR = "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]";
 
 /** Fills offered for a box, and colours for a line: light fills that keep dark text readable, then a dark one and white. */
 export const SHAPE_FILLS = ["#dbeafe", "#dcfce7", "#fef9c3", "#fee2e2", "#ede9fe", "#ffffff", "#1d1d1f"] as const;
@@ -918,7 +1013,23 @@ export function DownloadFrameMenu({ onDownload, busy, pageLeavesOut }: FrameDown
     const timer = setTimeout(() => setCopied(false), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
-  const option = "flex w-full cursor-pointer px-3 py-1.5 text-left whitespace-nowrap hover:bg-fg/5 pointer-coarse:py-2.5";
+  const named = useNamed();
+  const role = named ? undefined : "menuitem";
+  const options = (
+    <>
+      <button role={role} data-row className={ROW} disabled={busy} onClick={() => void onDownload("image")}>
+        Download as image
+      </button>
+      <button role={role} data-row className={ROW} disabled={busy} onClick={() => void onDownload("html")}>
+        Download as HTML
+      </button>
+      <button role={role} data-stays className={ROW} disabled={busy} onClick={() => void onDownload("copy").then(setCopied)}>
+        <span aria-live="polite">{copied ? "Copied" : "Copy HTML"}</span>
+      </button>
+      {pageLeavesOut && <p className="border-t border-line px-3 pt-1.5 pb-1 text-xs text-muted">The HTML leaves out {pageLeavesOut}.</p>}
+    </>
+  );
+  if (named) return <div className="border-t border-line pt-1">{options}</div>;
   return (
     <BarMenu
       label="Download"
@@ -936,16 +1047,7 @@ export function DownloadFrameMenu({ onDownload, busy, pageLeavesOut }: FrameDown
         )
       }
     >
-      <button role="menuitem" className={option} onClick={() => void onDownload("image")}>
-        Download as image
-      </button>
-      <button role="menuitem" className={option} onClick={() => void onDownload("html")}>
-        Download as HTML
-      </button>
-      <button role="menuitem" data-stays className={option} onClick={() => void onDownload("copy").then(setCopied)}>
-        <span aria-live="polite">{copied ? "Copied" : "Copy HTML"}</span>
-      </button>
-      {pageLeavesOut && <p className="border-t border-line px-3 pt-1.5 pb-1 text-xs text-muted">The HTML leaves out {pageLeavesOut}.</p>}
+      {options}
     </BarMenu>
   );
 }
@@ -1121,6 +1223,7 @@ function ShapeOptions({
   editingLook,
   frameHasColours,
   disabled,
+  phone,
 }: {
   shape: Shape;
   /** The canvas's named colours. */
@@ -1143,6 +1246,8 @@ function ShapeOptions({
   /** What a frame can be saved as. */
   downloads: FrameDownloads;
   disabled: boolean;
+  /** On phones, the bar's Delete and Arrange: this places them, as the last of them is in ⋯. */
+  phone: { remove: ReactNode; order: ReactNode } | null;
 }) {
   const isPath = shape.type === "path";
   const isLine = shape.type === "line" || (isPath && !shape.closed);
@@ -1171,7 +1276,7 @@ function ShapeOptions({
         className="grid h-7 w-7 min-w-6 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
       >
         <span
-          className={`size-5 ${named ? "rounded-md" : "rounded-full"} border border-line ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
+          className={`size-5 ${named ? "rounded-md" : "rounded-full"} border border-line ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? NO_COLOUR : ""}`}
           style={c ? { backgroundColor: c } : undefined}
         />
       </button>
@@ -1190,93 +1295,110 @@ function ShapeOptions({
         .map((c) => swatch(c, now === undefined ? shape[field] : null, c, () => onChange({ [field]: c, [name]: null, ...also(c) }))),
     ];
   };
-  if (isFrame)
-    return (
-      <>
+  if (isFrame) {
+    const fill = (
+      <Colours phone={phone !== null} now={shape.fill} disabled={disabled}>
         <div role="radiogroup" aria-label="Fill" className="flex max-w-full items-center">
           {swatches("fill", "Default fill", SHAPE_FILLS)}
         </div>
-        {frameHasColours && (
-          <Tooltip label="Colours in this frame" detail="Its own values for named colours">
-            <button
-              className={BUTTON}
-              onClick={onEditLook}
-              aria-label="Colours in this frame"
-              aria-pressed={editingLook}
-              aria-haspopup="dialog"
-              disabled={disabled}
-            >
-              <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                <circle cx="12" cy="8.5" r="4.7" />
-                <circle cx="8.5" cy="14.8" r="4.7" />
-                <circle cx="15.5" cy="14.8" r="4.7" />
-              </svg>
-            </button>
-          </Tooltip>
-        )}
+      </Colours>
+    );
+    const own = frameHasColours && (
+      <BarButton
+        label="Colours in this frame"
+        detail="Its own values for named colours"
+        onClick={onEditLook}
+        pressed={editingLook}
+        opens
+        disabled={disabled}
+        icon={
+          <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <circle cx="12" cy="8.5" r="4.7" />
+            <circle cx="8.5" cy="14.8" r="4.7" />
+            <circle cx="15.5" cy="14.8" r="4.7" />
+          </svg>
+        }
+      />
+    );
+    // A linked copy's layout is its component's.
+    const layout = !isLinked && (
+      <BarSection label="Layout" above>
+        <LayoutOptions layout={shape.layout} onChange={onLayout} disabled={disabled} />
+      </BarSection>
+    );
+    const rename = (
+      <Tooltip label="Rename" keys={["Enter"]} detail="Or double-click the frame">
+        <button className={BUTTON} aria-label="Rename" disabled={disabled} onClick={onEdit}>
+          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </Tooltip>
+    );
+    const save = <DownloadFrameMenu {...downloads} />;
+    const copies = component && <ComponentButtons options={component} disabled={disabled} />;
+    if (phone)
+      return (
+        <>
+          {fill}
+          {rename}
+          {phone.remove}
+          <BarPanel label="More" icon={MORE_ICON}>
+            {layout}
+            {own}
+            {copies}
+            {save}
+          </BarPanel>
+        </>
+      );
+    return (
+      <>
+        {fill}
+        {own}
         <span className="mx-1 h-6 w-px bg-line" />
-        {/* A linked copy's layout is its component's. */}
-        {!isLinked && (
-          <>
-            <LayoutOptions layout={shape.layout} onChange={onLayout} disabled={disabled} />
-            <span className="mx-1 h-6 w-px bg-line" />
-          </>
-        )}
-        <Tooltip label="Rename" keys={["Enter"]} detail="Or double-click the frame">
-          <button className={BUTTON} aria-label="Rename" disabled={disabled} onClick={onEdit}>
+        {layout}
+        {layout && <span className="mx-1 h-6 w-px bg-line" />}
+        {rename}
+        {save}
+        {copies && <span className="mx-1 h-6 w-px bg-line" />}
+        {copies}
+      </>
+    );
+  }
+  // A freeform shape can't become another type.
+  const types = !isPath && !isLinked && (
+    <div role="group" aria-label="Shape" className="flex items-center gap-0.5">
+      {(["rect", "ellipse", "line", "text"] as const).map((t) => (
+        <Tooltip
+          key={t}
+          label={SHAPE_NAMES[t]}
+          detail={shape.type === t ? undefined : `Replace it with ${t === "ellipse" ? "an" : "a"} ${t === "text" ? "text box" : SHAPE_NAMES[t].toLowerCase()}`}
+        >
+          <button
+            aria-label={SHAPE_NAMES[t]}
+            className={BUTTON}
+            aria-pressed={shape.type === t}
+            disabled={disabled}
+            onClick={() => onChange({ shapeType: t, ...retypedFields(shape, t) })}
+          >
             <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+              {t === "rect" ? (
+                <rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              ) : t === "ellipse" ? (
+                <ellipse cx="12" cy="12" rx="8" ry="6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              ) : t === "line" ? (
+                <path d="M5 19L19 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              ) : (
+                <path d="M6 7V5h12v2M12 5v14M9 19h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              )}
             </svg>
           </button>
         </Tooltip>
-        <DownloadFrameMenu {...downloads} />
-        {component && (
-          <>
-            <span className="mx-1 h-6 w-px bg-line" />
-            <ComponentButtons options={component} button={BUTTON} disabled={disabled} />
-          </>
-        )}
-      </>
-    );
-  return (
-    <>
-      {/* A freeform shape can't become another type. */}
-      {!isPath && !isLinked && (
-        <>
-          <div role="group" aria-label="Shape" className="flex items-center gap-0.5">
-            {(["rect", "ellipse", "line", "text"] as const).map((t) => (
-              <Tooltip
-                key={t}
-                label={SHAPE_NAMES[t]}
-                detail={
-                  shape.type === t ? undefined : `Replace it with ${t === "ellipse" ? "an" : "a"} ${t === "text" ? "text box" : SHAPE_NAMES[t].toLowerCase()}`
-                }
-              >
-                <button
-                  aria-label={SHAPE_NAMES[t]}
-                  className={BUTTON}
-                  aria-pressed={shape.type === t}
-                  disabled={disabled}
-                  onClick={() => onChange({ shapeType: t, ...retypedFields(shape, t) })}
-                >
-                  <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                    {t === "rect" ? (
-                      <rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                    ) : t === "ellipse" ? (
-                      <ellipse cx="12" cy="12" rx="8" ry="6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                    ) : t === "line" ? (
-                      <path d="M5 19L19 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                    ) : (
-                      <path d="M6 7V5h12v2M12 5v14M9 19h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                    )}
-                  </svg>
-                </button>
-              </Tooltip>
-            ))}
-          </div>
-          <span className="mx-1 h-6 w-px bg-line" />
-        </>
-      )}
+      ))}
+    </div>
+  );
+  const colour = (
+    <Colours phone={phone !== null} now={isLine ? shape.stroke : shape.fill} disabled={disabled}>
       {isLine ? (
         <div role="radiogroup" aria-label="Line colour" className="flex max-w-full items-center">
           {swatches("stroke", "Default colour", SHAPE_LINE_COLORS)}
@@ -1286,162 +1408,199 @@ function ShapeOptions({
           {swatches("fill", "No fill", SHAPE_FILLS, (c) => (c === "#1d1d1f" ? { textColor: "#ffffff", textColorName: null } : {}))}
         </div>
       )}
-      {!isLine && !isPath && (
-        <>
-          <span className="mx-1 h-6 w-px bg-line" />
-          {!isLinked && (
-            <>
-              <Tooltip label="Text size">
-                <select
-                  aria-label="Text size"
-                  className="h-8 cursor-pointer rounded-full border border-line bg-card px-2 text-sm"
-                  value={shape.fontSize}
-                  disabled={disabled}
-                  onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
-                >
-                  {[...new Set([...SHAPE_FONT_SIZES, shape.fontSize])]
-                    .sort((a, b) => a - b)
-                    .map((size) => (
-                      <option key={size} value={size}>
-                        {size}
-                      </option>
-                    ))}
-                </select>
-              </Tooltip>
-              <Tooltip label="Bold">
-                <button
-                  className={BUTTON}
-                  aria-pressed={shape.fontWeight >= 600}
-                  aria-label="Bold"
-                  disabled={disabled}
-                  onClick={() => onChange({ fontWeight: shape.fontWeight >= 600 ? 400 : 700 })}
-                >
-                  <span className="text-sm font-bold">B</span>
-                </button>
-              </Tooltip>
-              <Tooltip label={`Aligned ${shape.align}`} detail="Click for the next way">
-                <button
-                  className={BUTTON}
-                  aria-label={`Text aligned ${shape.align}; change`}
-                  disabled={disabled}
-                  onClick={() => onChange({ align: ALIGN_NEXT[shape.align] })}
-                >
-                  <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      d={
-                        shape.align === "left"
-                          ? "M4 6h16M4 10h10M4 14h16M4 18h10"
-                          : shape.align === "center"
-                            ? "M4 6h16M7 10h10M4 14h16M7 18h10"
-                            : "M4 6h16M10 10h10M4 14h16M10 18h10"
-                      }
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </button>
-              </Tooltip>
-            </>
-          )}
-          <Tooltip label="Edit text" keys={["Enter"]} detail="Or double-click it">
-            <button className={BUTTON} aria-label="Edit text" disabled={disabled} onClick={onEdit}>
-              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </Tooltip>
-        </>
-      )}
-      {isPath && !isLinked && (
-        <>
-          <span className="mx-1 h-6 w-px bg-line" />
-          <Tooltip label="Edit points" keys={["Enter"]} detail="Move, add and delete its points. Or double-click it">
-            <button className={BUTTON} aria-label="Edit points" aria-pressed={editingPoints} disabled={disabled} onClick={onEdit}>
-              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6.5 16.5l4-8M13.5 8.5l4 8" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="12" cy="6" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="5.5" cy="18.5" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                <circle cx="18.5" cy="18.5" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
-              </svg>
-            </button>
-          </Tooltip>
-          {editingPoints && (
-            <Tooltip label="Delete point" keys={["Delete"]} detail="Click a point first">
-              <button className={BUTTON} aria-label="Delete point" disabled={disabled || !canDeletePoint} onClick={onDeletePoint}>
-                <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="9" cy="14" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                  <path d="M14.5 6.5h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                </svg>
-              </button>
-            </Tooltip>
-          )}
-          <Tooltip label={curveLabel} detail={curveDetail}>
-            <button className={BUTTON} aria-label={curveLabel} disabled={disabled || !curving.can} onClick={onCurve}>
-              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d={curving.straightens ? "M4 18L12 6l8 12" : "M4 18C7 18 7 6 12 6s5 12 8 12"}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-                <circle cx="12" cy="6" r="2.2" fill="currentColor" />
-              </svg>
-            </button>
-          </Tooltip>
-          <Tooltip
-            label={shape.closed ? "Open shape" : "Close shape"}
-            detail={shape.closed ? "Take away the side from the last point to the first" : "Join the last point to the first, for a fill"}
-          >
-            <button
-              className={BUTTON}
-              aria-label={shape.closed ? "Open shape" : "Close shape"}
-              disabled={disabled || (!shape.closed && (shape.points?.length ?? 0) < 6)}
-              onClick={() => onChange({ ...closedFields(shape, !shape.closed), ...closedOutline(shape, !shape.closed) })}
-            >
-              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d={shape.closed ? "M5 18L8 6l11 3-2 9" : "M5 18L8 6l11 3-2 9z"}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-          </Tooltip>
-        </>
-      )}
-      <Tooltip
-        label="Edit shape"
-        detail={
-          isLinked
-            ? "Any colour"
-            : isPath
-              ? "Any colour, its thickness and turn"
-              : isLine
-                ? "Any colour, and its thickness"
-                : "Any colour, outline, corners, text colour and turn"
-        }
-      >
-        <button className={BUTTON} onClick={onEditLook} aria-label="Edit shape" aria-pressed={editingLook} aria-haspopup="dialog" disabled={disabled}>
+    </Colours>
+  );
+  const hasText = !isLine && !isPath;
+  const textLook = hasText && !isLinked && (
+    <>
+      <Tooltip label="Text size">
+        <select
+          aria-label="Text size"
+          className="h-8 cursor-pointer rounded-full border border-line bg-card px-2 text-sm"
+          value={shape.fontSize}
+          disabled={disabled}
+          onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
+        >
+          {[...new Set([...SHAPE_FONT_SIZES, shape.fontSize])]
+            .sort((a, b) => a - b)
+            .map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+        </select>
+      </Tooltip>
+      <Tooltip label="Bold">
+        <button
+          className={BUTTON}
+          aria-pressed={shape.fontWeight >= 600}
+          aria-label="Bold"
+          disabled={disabled}
+          onClick={() => onChange({ fontWeight: shape.fontWeight >= 600 ? 400 : 700 })}
+        >
+          <span className="text-sm font-bold">B</span>
+        </button>
+      </Tooltip>
+      <Tooltip label={`Aligned ${shape.align}`} detail="Click for the next way">
+        <button
+          className={BUTTON}
+          aria-label={`Text aligned ${shape.align}; change`}
+          disabled={disabled}
+          onClick={() => onChange({ align: ALIGN_NEXT[shape.align] })}
+        >
           <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-            <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            <path
+              d={
+                shape.align === "left"
+                  ? "M4 6h16M4 10h10M4 14h16M4 18h10"
+                  : shape.align === "center"
+                    ? "M4 6h16M7 10h10M4 14h16M7 18h10"
+                    : "M4 6h16M10 10h10M4 14h16M10 18h10"
+              }
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
           </svg>
         </button>
       </Tooltip>
-      {component && (
-        <>
-          <span className="mx-1 h-6 w-px bg-line" />
-          <ComponentButtons options={component} button={BUTTON} disabled={disabled} />
-        </>
-      )}
+    </>
+  );
+  const editText = hasText && (
+    <Tooltip label="Edit text" keys={["Enter"]} detail="Or double-click it">
+      <button className={BUTTON} aria-label="Edit text" disabled={disabled} onClick={onEdit}>
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+  const reshapes = isPath && !isLinked;
+  const editPoints = reshapes && (
+    <Tooltip label="Edit points" keys={["Enter"]} detail="Move, add and delete its points. Or double-click it">
+      <button className={BUTTON} aria-label="Edit points" aria-pressed={editingPoints} disabled={disabled} onClick={onEdit}>
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6.5 16.5l4-8M13.5 8.5l4 8" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <circle cx="12" cy="6" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <circle cx="5.5" cy="18.5" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <circle cx="18.5" cy="18.5" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+  const removePoint = reshapes && editingPoints && (
+    <Tooltip label="Delete point" keys={["Delete"]} detail="Click a point first">
+      <button className={BUTTON} aria-label="Delete point" disabled={disabled || !canDeletePoint} onClick={onDeletePoint}>
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="9" cy="14" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <path d="M14.5 6.5h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+  const curve = reshapes && (
+    <BarButton
+      label={curveLabel}
+      detail={curveDetail}
+      onClick={onCurve}
+      disabled={disabled || !curving.can}
+      icon={
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d={curving.straightens ? "M4 18L12 6l8 12" : "M4 18C7 18 7 6 12 6s5 12 8 12"}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+          <circle cx="12" cy="6" r="2.2" fill="currentColor" />
+        </svg>
+      }
+    />
+  );
+  const close = reshapes && (
+    <BarButton
+      label={shape.closed ? "Open shape" : "Close shape"}
+      detail={shape.closed ? "Take away the side from the last point to the first" : "Join the last point to the first, for a fill"}
+      onClick={() => onChange({ ...closedFields(shape, !shape.closed), ...closedOutline(shape, !shape.closed) })}
+      disabled={disabled || (!shape.closed && (shape.points?.length ?? 0) < 6)}
+      icon={
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d={shape.closed ? "M5 18L8 6l11 3-2 9" : "M5 18L8 6l11 3-2 9z"}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        </svg>
+      }
+    />
+  );
+  const look = (
+    <BarButton
+      label="Edit shape"
+      detail={
+        isLinked
+          ? "Any colour"
+          : isPath
+            ? "Any colour, its thickness and turn"
+            : isLine
+              ? "Any colour, and its thickness"
+              : "Any colour, outline, corners, text colour and turn"
+      }
+      onClick={onEditLook}
+      disabled={disabled}
+      pressed={editingLook}
+      opens
+      icon={
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        </svg>
+      }
+    />
+  );
+  const copies = component && <ComponentButtons options={component} disabled={disabled} />;
+  if (phone)
+    return (
+      <>
+        {colour}
+        {editText || editPoints || look}
+        {/* While its points are being changed, what that takes is at hand. */}
+        {editingPoints && removePoint}
+        {editingPoints && curve}
+        {phone.remove}
+        <BarPanel label="More" icon={MORE_ICON}>
+          {types && <BarSection label="Type">{types}</BarSection>}
+          {textLook && <BarSection label="Text">{textLook}</BarSection>}
+          {(editText || editPoints) && look}
+          {!editingPoints && curve}
+          {close}
+          {copies}
+          {phone.order}
+        </BarPanel>
+      </>
+    );
+  return (
+    <>
+      {types}
+      {types && <span className="mx-1 h-6 w-px bg-line" />}
+      {colour}
+      {(hasText || reshapes) && <span className="mx-1 h-6 w-px bg-line" />}
+      {textLook}
+      {editText}
+      {editPoints}
+      {removePoint}
+      {curve}
+      {close}
+      {look}
+      {copies && <span className="mx-1 h-6 w-px bg-line" />}
+      {copies}
     </>
   );
 }
@@ -1466,96 +1625,29 @@ export const ARRANGE_KEYS: Record<Arrange, string[]> = MAC
 const ARRANGE_LABELS: Record<Arrange, string> = { front: "Bring to front", forward: "Bring forward", backward: "Send backward", back: "Send to back" };
 const ARRANGE_ORDER: Arrange[] = ["front", "forward", "backward", "back"];
 
-/**
- * A button in the bar that opens a menu of `menuitem`s. The arrow keys move between them, and opening
- * focuses the first item that can be used; Escape closes it (and is stopped there, so the
- * selection stays), as does a press outside.
- */
-function BarMenu({
-  label,
-  detail,
-  icon,
-  button,
-  disabled,
-  busy = false,
-  children,
-}: {
-  label: string;
-  detail: string;
-  icon: ReactNode;
-  button: string;
-  disabled: boolean;
-  busy?: boolean;
-  /** What a choice does. It also closes the menu, unless it has `data-stays`. */
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-  const shown = open && !disabled;
-
-  useEffect(() => {
-    if (!shown) return;
-    root.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
-    const outside = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [shown]);
-
-  const close = () => {
-    setOpen(false);
-    trigger.current?.focus();
-  };
-
-  return (
-    <div ref={root} className="relative">
-      <Tooltip label={label} detail={detail}>
-        <button
-          ref={trigger}
-          className={button}
-          disabled={disabled}
-          aria-busy={busy || undefined}
-          aria-haspopup="menu"
-          aria-expanded={shown}
-          aria-controls={shown ? menuId : undefined}
-          aria-label={label}
-          onClick={() => setOpen(!open)}
-        >
-          {icon}
-        </button>
-      </Tooltip>
-      {shown && (
-        <div
-          id={menuId}
-          role="menu"
-          aria-label={label}
-          // Upwards from the bar at the bottom of the canvas; downwards when it's at the top (narrower canvases, see App.tsx),
-          // but not on a phone held sideways, where a wrapped bar reaches far down.
-          className="absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-md border border-line bg-card py-1 text-[13px] shadow-lg @max-[57rem]:top-full @max-[57rem]:bottom-auto @max-[57rem]:mt-2 @max-[57rem]:mb-0 short:top-auto! short:bottom-full! short:mt-0! short:mb-2!"
-          onClick={(e) => (e.target as Element).closest("[role=menuitem]:not([data-stays])") && close()}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              close();
-            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)")];
-              const i = items.indexOf(document.activeElement as HTMLButtonElement);
-              items.at((i + (e.key === "ArrowDown" ? 1 : -1)) % items.length)?.focus();
-            }
-          }}
-        >
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** The four ways to move the selected item in the stack, those that would do nothing greyed out. */
-function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, boolean> | null; onArrange: (to: Arrange) => void; button: string }) {
+function ArrangeMenu({
+  arrange,
+  onArrange,
+  button,
+  both = false,
+}: {
+  arrange: Record<Arrange, boolean> | null;
+  onArrange: (to: Arrange) => void;
+  button: string;
+  /** Only all the way to the front or back, for several items. */
+  both?: boolean;
+}) {
+  if (useNamed())
+    return (
+      <div role="group" aria-label="Arrange" className="-mt-px grid grid-cols-2 border-t border-line pt-1 first:mt-0 first:border-t-0 first:pt-0">
+        {ARRANGE_ORDER.filter((to) => !both || to === "front" || to === "back").map((to) => (
+          <button key={to} data-row className={ROW} disabled={!arrange?.[to]} onClick={() => onArrange(to)}>
+            {ARRANGE_LABELS[to]}
+          </button>
+        ))}
+      </div>
+    );
   return (
     <BarMenu
       label="Arrange"
@@ -1636,10 +1728,50 @@ export function GroupToolbar({
   onDelete: () => void;
   disabled: boolean;
 }) {
+  const phone = usePhone();
   const icon = (d: string) => (
     <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
       <path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
+  );
+  const align = (
+    <>
+      {ALIGNS.map((to) => (
+        <Tooltip key={to} label={ALIGN_LABELS[to]}>
+          <button className={BUTTON} onClick={() => onAlign(to)} disabled={disabled} aria-label={ALIGN_LABELS[to]}>
+            {icon(ALIGN_ICONS[to])}
+          </button>
+        </Tooltip>
+      ))}
+    </>
+  );
+  const spaceOut = (
+    <>
+      {DISTRIBUTES.map((axis) => (
+        <Tooltip key={axis} label={DISTRIBUTE_LABELS[axis]} detail={count < 3 ? "Select three or more items" : undefined}>
+          <button className={BUTTON} onClick={() => onDistribute(axis)} disabled={disabled || count < 3} aria-label={DISTRIBUTE_LABELS[axis]}>
+            {icon(DISTRIBUTE_ICONS[axis])}
+          </button>
+        </Tooltip>
+      ))}
+    </>
+  );
+  const arrangeThem = <ArrangeMenu arrange={disabled ? null : GROUP_ARRANGE} onArrange={onArrange} button={BUTTON} both />;
+  const frame = (
+    <Tooltip label="Frame them" detail="Add a frame round them, to move them together">
+      <button className={BUTTON} onClick={onFrame} disabled={disabled} aria-label="Frame them">
+        {icon("M7 3v18M17 3v18M3 7h18M3 17h18")}
+      </button>
+    </Tooltip>
+  );
+  const remove = (
+    <Tooltip label={`Delete ${count} items`} keys={["Delete"]}>
+      <button className={BUTTON} onClick={onDelete} disabled={disabled} aria-label={`Delete ${count} items`}>
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+    </Tooltip>
   );
   return (
     <div
@@ -1651,35 +1783,29 @@ export function GroupToolbar({
         {count} selected
       </span>
       <span className="mx-1 h-6 w-px bg-line" />
-      {ALIGNS.map((to) => (
-        <Tooltip key={to} label={ALIGN_LABELS[to]}>
-          <button className={BUTTON} onClick={() => onAlign(to)} disabled={disabled} aria-label={ALIGN_LABELS[to]}>
-            {icon(ALIGN_ICONS[to])}
-          </button>
-        </Tooltip>
-      ))}
-      <span className="mx-1 h-6 w-px bg-line" />
-      {DISTRIBUTES.map((axis) => (
-        <Tooltip key={axis} label={DISTRIBUTE_LABELS[axis]} detail={count < 3 ? "Select three or more items" : undefined}>
-          <button className={BUTTON} onClick={() => onDistribute(axis)} disabled={disabled || count < 3} aria-label={DISTRIBUTE_LABELS[axis]}>
-            {icon(DISTRIBUTE_ICONS[axis])}
-          </button>
-        </Tooltip>
-      ))}
-      <span className="mx-1 h-6 w-px bg-line" />
-      <ArrangeMenu arrange={disabled ? null : GROUP_ARRANGE} onArrange={onArrange} button={BUTTON} />
-      <Tooltip label="Frame them" detail="Add a frame round them, to move them together">
-        <button className={BUTTON} onClick={onFrame} disabled={disabled} aria-label="Frame them">
-          {icon("M7 3v18M17 3v18M3 7h18M3 17h18")}
-        </button>
-      </Tooltip>
-      <Tooltip label={`Delete ${count} items`} keys={["Delete"]}>
-        <button className={BUTTON} onClick={onDelete} disabled={disabled} aria-label={`Delete ${count} items`}>
-          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      </Tooltip>
+      {phone ? (
+        <>
+          {frame}
+          {remove}
+          <BarPanel label="More" icon={MORE_ICON}>
+            <BarSection label="Align" above>
+              {align}
+            </BarSection>
+            <BarSection label="Space">{spaceOut}</BarSection>
+            {arrangeThem}
+          </BarPanel>
+        </>
+      ) : (
+        <>
+          {align}
+          <span className="mx-1 h-6 w-px bg-line" />
+          {spaceOut}
+          <span className="mx-1 h-6 w-px bg-line" />
+          {arrangeThem}
+          {frame}
+          {remove}
+        </>
+      )}
     </div>
   );
 }

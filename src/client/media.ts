@@ -19,3 +19,8 @@ export function useMediaQuery(query: string): boolean {
     () => window.matchMedia(query).matches,
   );
 }
+
+/** A phone, either way up: narrow, or short on its side. The same as `compact` in styles.css. */
+export const PHONE = "(max-width: 639px), (max-height: 500px)";
+/** Whether this is a phone: the canvas page shows only what's used most, with the rest behind **More** and ⋯. */
+export const usePhone = (): boolean => useMediaQuery(PHONE);
