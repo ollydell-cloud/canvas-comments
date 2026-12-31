@@ -214,6 +214,19 @@ body{margin:0;overflow-x:hidden;background:#fff}div,img{position:absolute;box-si
 <div style="left:360px;top:180px;width:300px;height:120px;background:url(${photo}) center/cover;border-radius:60px"></div>
 <div style="left:20px;top:1100px;width:60px;height:60px;background:#0ff"></div></div>`;
 
+/** Soft glows, one see-through and cut by its card and one too faint to count, and icons, a drawing and photos that are turned. */
+const TURNS = (photo: string) => {
+  const arrow = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h8v24H0z"/></svg>')}`;
+  const glow = "mask-image:radial-gradient(#000 0%,transparent 70%)";
+  return `<!doctype html><title>Turns</title><style>body{margin:0;height:900px;background:#111;color:#fff}body *{position:absolute;box-sizing:border-box}</style>
+<b style="left:20px;top:20px;width:160px;height:160px;background:linear-gradient(90deg,#0ff,#f0f);${glow}"></b>
+<div style="left:200px;top:20px;width:160px;height:160px;overflow:hidden;background:#222"><b style="left:80px;top:-80px;width:160px;height:160px;background:#fff;opacity:.6;${glow}"></b><b style="left:0;top:80px;width:80px;height:80px;background:#fff;opacity:.06;${glow}"></b><p style="left:90px;top:10px;margin:0;width:60px;height:40px;background:#f00"></p></div>
+<i style="left:380px;top:20px;width:80px;height:80px;background:#0f0;mask:url('${arrow}') center/contain no-repeat;transform:rotate(90deg)"></i>
+<svg style="left:480px;top:20px;rotate:180deg" width="80" height="80" viewBox="0 0 2 2"><path fill="#ff0" d="M0 0h1v2H0z"/></svg>
+<img src="${photo}" style="left:380px;top:140px;width:160px;height:80px;transform:rotate(90deg);border-radius:80px 0 0 0">
+<div style="left:560px;top:20px;width:80px;height:80px;overflow:hidden"><img src="${photo}" style="left:-60px;top:0;width:160px;height:80px;transform:rotate(180deg)"></div>`;
+};
+
 /** Adds a page, and says where the canvas doesn't look as the page does, of places 16 apart in its top left. */
 async function differences(page: Page, code: string, name: string, pictures: number, most = 60): Promise<string[]> {
   const places = Array.from({ length: 47 }, (_, i) => 5.5 + i * 16).flatMap((x) => Array.from({ length: 20 }, (_, j) => ({ x, y: 2.5 + j * 16 })));
@@ -351,6 +364,19 @@ it("a page's logos, icons and words get the colours its filters, masks and fades
   // A dot in the middle doesn't colour all of its box.
   expect(at(240)).toBeUndefined();
   near(at(460)!.fill, [64, 128, 64]);
+});
+
+it("a page's glows stay soft, and what it turns is turned", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const olga = await app.server.person("Olga", canvasId);
+  const page = await app.open("Ada", `/c/${canvasId}`, { viewport: { width: 1300, height: 900 } });
+  await isLive(page);
+  const photo = await page.evaluate<string>(`(() => { const c = document.createElement("canvas"); c.width = 160; c.height = 80; const g = c.getContext("2d");
+    g.fillStyle = "#f00"; g.fillRect(0, 0, 40, 80); g.fillStyle = "#0a0"; g.fillRect(40, 0, 120, 80); return c.toDataURL("image/jpeg", 1); })()`);
+  const off = await differences(page, TURNS(photo), "Turns", 6, 25);
+  expect(off.length, off.join(" ")).toBeLessThan(3);
+  // The small red box, and nothing in place of a glow.
+  expect(shapesFor(olga).filter((s) => s.type !== "frame")).toHaveLength(1);
 });
 
 it("a page's words break their lines where they do on the page", async () => {

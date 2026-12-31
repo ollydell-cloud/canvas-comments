@@ -96,9 +96,36 @@ function message(item: PageItem, dx: number, dy: number, files: ReadonlyMap<stri
 
 /** Has the server keep a picture, cut to what shows of it, in the colours the page gives it. */
 async function keep(source: PageSource, item: PagePictureItem): Promise<Kept> {
-  const { file, blob, isCut } = await found(source, item);
-  if (!source.filter && !source.ink) return { file: file ?? (await send(blob!)), isCut };
-  return { file: await send(await painted(blob ?? (await (await fetch(`/api/images/${file}`)).blob()), source)), isCut };
+  // One that's turned is cut after that.
+  const { file, blob, isCut } = await found(source, source.turn ? { ...item, cut: undefined } : item);
+  if (!source.filter && !source.ink && !source.turn) return { file: file ?? (await send(blob!)), isCut };
+  const made = await painted(blob ?? (await (await fetch(`/api/images/${file}`)).blob()), source);
+  if (!source.turn) return { file: await send(made), isCut };
+  const cut = await cropped(await turnedAbout(made, source.turn), undefined, partOf(item));
+  return { file: await send(cut.blob), isCut: cut.isCut };
+}
+
+/** What shows of a cut picture, in the box it's in. */
+const partOf = ({ x, y, w, h, cut }: PagePictureItem) => cut && { ...cut, x: x - cut.whole.x, y: y - cut.whole.y, w, h };
+
+/** A picture turned about its middle, in a box it just fits in. */
+async function turnedAbout(blob: Blob, { degrees, w, h, corners }: NonNullable<PageSource["turn"]>): Promise<Blob> {
+  const img = await createImageBitmap(blob);
+  const angle = (degrees * Math.PI) / 180;
+  const [c, s] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+  const [across, down] = [w * c + h * s, w * s + h * c];
+  const scale = Math.min(Math.max(img.width / w, img.height / h), LIMITS.imageEdgeMax / Math.max(across, down));
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(across * scale)), Math.max(1, Math.round(down * scale)));
+  const ctx = canvas.getContext("2d")!;
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+  if (corners) {
+    ctx.roundRect(-w / 2, -h / 2, w, h, [...corners]);
+    ctx.clip();
+  }
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  return canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
 }
 
 /** A picture in other colours: only its outline in one (`ink`), then the page's filters. */
@@ -124,11 +151,12 @@ async function painted(blob: Blob, { ink, filter }: Pick<PageSource, "ink" | "fi
 }
 
 /** A picture, cut to what shows of it: on the server already (`file`), or still to be sent. */
-async function found(source: PageSource, { x, y, w, h, cut }: PagePictureItem): Promise<{ file?: string; blob?: Blob; isCut: boolean }> {
-  const part = cut && { ...cut, x: x - cut.whole.x, y: y - cut.whole.y, w, h };
+async function found(source: PageSource, item: PagePictureItem): Promise<{ file?: string; blob?: Blob; isCut: boolean }> {
+  const part = partOf(item);
+  const shown = source.turn ?? item.cut?.whole ?? item;
   /** A drawing's code, as a picture of the size it's shown at. */
   const keepDrawing = async (svg: string, how?: "slice" | "meet") => {
-    const { blob } = await prepareImage(new Blob([how ? sized(svg, cut?.whole ?? { w, h }, how) : svg], { type: "image/svg+xml" }));
+    const { blob } = await prepareImage(new Blob([how ? sized(svg, shown, how) : svg], { type: "image/svg+xml" }));
     return cropped(blob, undefined, part);
   };
   if ("svg" in source) return keepDrawing(source.svg);

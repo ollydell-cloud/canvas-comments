@@ -222,7 +222,7 @@ sidebar_label: Project structure
 │       ├── svgReader.ts       An SVG file as shapes, or why it can't be: readDrawing(), looksLikeSvg()
 │       ├── hiddenFrame.ts     Lays a page or a drawing out in a hidden frame that runs no scripts: inHiddenFrame()
 │       ├── colourReader.ts    Reads any CSS colour as red, green, blue and how solid it is
-│       ├── gradientPainter.ts What a web page's gradients are as one colour: painted small by the browser, and averaged
+│       ├── gradientPainter.ts A web page's gradients as one colour (painted small by the browser, and averaged), and its soft glows as drawings
 │       ├── canvasFile.ts      Fetching a canvas's file, and sending one: its pictures and 3D models first, one by one
 │       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, background picture, grid and snap to grid
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
