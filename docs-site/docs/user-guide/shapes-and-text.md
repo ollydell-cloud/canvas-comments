@@ -90,6 +90,7 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 - **Two frames that overlap** each keep what's in them. Drop a frame with its middle inside a larger one, and it goes in that one with everything in it.
 - **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
+- **Edit frame** (the sliders): any other colour for its fill, an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
 - **Download** (the arrow in the bar): saves the frame and what's in it as a picture or a web page, below.
 - **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**). [Locked](layers.md#lock) items stay.
@@ -129,7 +130,7 @@ Select a frame, choose **Download** in the bar, then **Download as HTML**. You g
 - **What's in it:** frames, shapes, text and pictures. The pictures are inside the file, so it works without the canvas. Notes, checklists, diagrams, videos, widgets, 3D models and highlighter lines are left out, and the menu says how many of them there are. Hidden items and comments are left out too.
 - **Its width:** a frame with a row or column gets narrower with the window, up to its own width, and on a phone its rows go on in new lines. A frame without one keeps its size, with everything in its place.
 - **Its colours** are those of the light theme, where you haven't chosen any. [Named colours](#named-colours) keep their names in the code, so a developer can change each in one place.
-- **Its outlines** are the ones you chose. The thin grey line round a frame without an outline is only on the canvas, to show where the frame is. If you want a line on the page, ask an assistant to give the frame an outline.
+- **Its outlines** are the ones you chose. The thin grey line round a frame without an outline is only on the canvas, to show where the frame is. If you want a line on the page, give the frame an outline with **Edit frame**.
 - **Its text** is shown in full, also where the frame cuts it off. The largest becomes the page's heading.
 
 A coding assistant that's [connected to your canvases](ai-assistants.md) can get the same page by itself: ask it to build the frame in your project.

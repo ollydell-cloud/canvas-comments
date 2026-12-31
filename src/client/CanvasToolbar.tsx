@@ -91,6 +91,9 @@ interface ContextProps {
   /** Opens or closes the shape editor for the selected shape. */
   onEditShapeLook: () => void;
   editingShapeLook: boolean;
+  /** Opens or closes the selected frame's own colours (FrameColours.tsx). */
+  onEditFrameColours: () => void;
+  editingFrameColours: boolean;
   /** The selected frame has named colours in it, which it can have values of its own for: the editor is for those. */
   frameHasColours: boolean;
   /** Opens the link dialog for the selected video. */
@@ -559,6 +562,8 @@ export function ContextToolbar({
   onPenFinish,
   onEditShapeLook,
   editingShapeLook,
+  onEditFrameColours,
+  editingFrameColours,
   frameHasColours,
   onChangeVideo,
   highlighterColor,
@@ -794,6 +799,8 @@ export function ContextToolbar({
           onCurve={onCurveShape}
           onEditLook={onEditShapeLook}
           editingLook={editingShapeLook}
+          onEditColours={onEditFrameColours}
+          editingColours={editingFrameColours}
           frameHasColours={frameHasColours}
           disabled={disabled}
           phone={phone ? { remove, order } : null}
@@ -988,6 +995,8 @@ const NO_COLOUR = "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef444
 
 /** Fills offered for a box, and colours for a line: light fills that keep dark text readable, then a dark one and white. */
 export const SHAPE_FILLS = ["#dbeafe", "#dcfce7", "#fef9c3", "#fee2e2", "#ede9fe", "#ffffff", "#1d1d1f"] as const;
+/** Those in a frame's bar, which has the most in it: all are under **Edit frame**. */
+const FRAME_FILLS = SHAPE_FILLS.filter((c) => c !== "#ede9fe" && c !== "#1d1d1f");
 export const SHAPE_LINE_COLORS = ["#3b82f6", "#22c55e", "#eab308", "#ef4444", "#8b5cf6", "#1d1d1f"] as const;
 const SHAPE_FONT_SIZES = [12, 16, 20, 24, 32, 48, 64, 96] as const;
 const ALIGN_NEXT = { left: "center", center: "right", right: "left" } as const;
@@ -1221,6 +1230,8 @@ function ShapeOptions({
   onCurve,
   onEditLook,
   editingLook,
+  onEditColours,
+  editingColours,
   frameHasColours,
   disabled,
   phone,
@@ -1239,6 +1250,9 @@ function ShapeOptions({
   /** Opens or closes the shape editor (ShapeEditor.tsx). */
   onEditLook: () => void;
   editingLook: boolean;
+  /** The same for a frame's own colours (FrameColours.tsx). */
+  onEditColours: () => void;
+  editingColours: boolean;
   frameHasColours: boolean;
   /** A frame's auto-layout, or none. */
   onLayout: (layout: FrameLayout | null) => void;
@@ -1295,11 +1309,38 @@ function ShapeOptions({
         .map((c) => swatch(c, now === undefined ? shape[field] : null, c, () => onChange({ [field]: c, [name]: null, ...also(c) }))),
     ];
   };
+  const look = (
+    <BarButton
+      label={isFrame ? "Edit frame" : "Edit shape"}
+      detail={
+        isLinked
+          ? "Any colour"
+          : isFrame
+            ? "Any colour, outline and corners"
+            : isPath
+              ? "Any colour, its thickness and turn"
+              : isLine
+                ? "Any colour, and its thickness"
+                : "Any colour, outline, corners, text colour and turn"
+      }
+      onClick={onEditLook}
+      disabled={disabled}
+      pressed={editingLook}
+      opens
+      icon={
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        </svg>
+      }
+    />
+  );
   if (isFrame) {
     const fill = (
       <Colours phone={phone !== null} now={shape.fill} disabled={disabled}>
         <div role="radiogroup" aria-label="Fill" className="flex max-w-full items-center">
-          {swatches("fill", "Default fill", SHAPE_FILLS)}
+          {swatches("fill", "Default fill", FRAME_FILLS)}
         </div>
       </Colours>
     );
@@ -1307,8 +1348,8 @@ function ShapeOptions({
       <BarButton
         label="Colours in this frame"
         detail="Its own values for named colours"
-        onClick={onEditLook}
-        pressed={editingLook}
+        onClick={onEditColours}
+        pressed={editingColours}
         opens
         disabled={disabled}
         icon={
@@ -1345,6 +1386,7 @@ function ShapeOptions({
           {phone.remove}
           <BarPanel label="More" icon={MORE_ICON}>
             {layout}
+            {look}
             {own}
             {copies}
             {save}
@@ -1354,6 +1396,7 @@ function ShapeOptions({
     return (
       <>
         {fill}
+        {look}
         {own}
         <span className="mx-1 h-6 w-px bg-line" />
         {layout}
@@ -1536,31 +1579,6 @@ function ShapeOptions({
             strokeLinejoin="round"
             strokeLinecap="round"
           />
-        </svg>
-      }
-    />
-  );
-  const look = (
-    <BarButton
-      label="Edit shape"
-      detail={
-        isLinked
-          ? "Any colour"
-          : isPath
-            ? "Any colour, its thickness and turn"
-            : isLine
-              ? "Any colour, and its thickness"
-              : "Any colour, outline, corners, text colour and turn"
-      }
-      onClick={onEditLook}
-      disabled={disabled}
-      pressed={editingLook}
-      opens
-      icon={
-        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-          <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
         </svg>
       }
     />

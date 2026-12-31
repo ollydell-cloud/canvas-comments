@@ -40,7 +40,7 @@ let sessions = 0;
 /**
  * The selected shape's look: its fill, outline, corners and text colour, in any colour, and which
  * way it's turned; a line's colour and thickness. Changes show at once and are sent when they rest;
- * a run of changes to the same thing is one undo step.
+ * a run of changes to the same thing is one undo step. A frame has a fill, an outline and corners.
  */
 export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, onlyColours, onPreview, onChange, onClose }: Props) {
   const titleId = useId();
@@ -49,6 +49,7 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
   const [merge] = useState(() => `shape-edit-${++sessions}`);
   const shown = { ...shape, ...draft };
   const isPath = shape.type === "path";
+  const isFrame = shape.type === "frame";
   const isLine = shape.type === "line" || (isPath && !shape.closed);
 
   const send = () => {
@@ -128,7 +129,7 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
           heading="Fill"
           {...choice("fill")}
           colours={SHAPE_FILLS}
-          none="No fill"
+          none={isFrame ? "Default fill" : "No fill"}
           value={shown.fill}
           onChange={(fill, fillName) => change({ fill, fillName })}
         />
@@ -155,7 +156,7 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
             limits={{ min: isLine ? 0.5 : 0, max: LIMITS.shapeStrokeMax }}
             onChange={setWidth}
           />
-          {shape.type === "rect" && (
+          {(shape.type === "rect" || isFrame) && (
             <SliderRow
               label="Corners"
               value={Math.min(shown.radius, roundest)}
@@ -168,7 +169,7 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
         </div>
       )}
 
-      {(!isLine || isPath) && (
+      {(!isLine || isPath) && !isFrame && (
         <>
           {!isPath && (
             <ColourChoice
