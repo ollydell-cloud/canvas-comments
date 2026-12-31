@@ -375,7 +375,7 @@ describe("a canvas as a file", () => {
 });
 
 describe("a canvas file with named colours", () => {
-  it.each([2, 3, 4, 5, 6])("still opens as version %i was", async (version) => {
+  it.each([2, 3, 4, 5, 6, 7])("still opens as version %i was", async (version) => {
     const file = JSON.parse(await readFile(`src/server/fixtures/version-${version}.canvas.json`, "utf8")) as CanvasFile;
     const made = await open(file);
     expect(made.colours).toEqual(file.canvas.colours);

@@ -1,10 +1,11 @@
 import { flushSync } from "react-dom";
-import { memo, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, use, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ScaledItem, Shape } from "../../shared/protocol.js";
 import type { ShapeFields } from "../undo.js";
 import { useDragCursor } from "../dragCursor.js";
 import type { CanvasItem, DrawnPath } from "./items.js";
 import { seeThrough } from "../../shared/colours.js";
+import { between, fadeCss, fadeLine, fades, fadeStops, wayOf } from "../../shared/fade.js";
 import { drawnOutline, pathData } from "../../shared/path.js";
 import type { Tool } from "./Notes.js";
 import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, scaledTo, turnedTo } from "./shapeGeometry.js";
@@ -59,7 +60,8 @@ export function shapeItems(shapes: readonly Shape[]): CanvasItem[] {
     kind: "shape",
     label: s.text || shapeName(s),
     type: s.type,
-    fill: s.fill && seeThrough(s.fill, s.fillOpacity),
+    // Small, a fade is the colour in its middle.
+    fill: s.fill && (fades(s) ? middleOf(s) : seeThrough(s.fill, s.fillOpacity)),
     ...(s.type === "path" && { path: pathItem(s) }),
     ...shapeBox(s),
   }));
@@ -397,9 +399,9 @@ const ShapeView = memo(function ShapeView({
             data-frame-box={shape.id}
             className="size-full"
             style={{
-              backgroundColor: shown.fill ? seeThrough(shown.fill, shown.fillOpacity) : "var(--color-card)",
+              ...(shown.fill ? painted(shown) : { backgroundColor: "var(--color-card)" }),
               // Without an outline, a thin line shows where it is; not round one that's all see-through, such as a logo's.
-              border: `${shown.stroke ? shown.strokeWidth : 1}px solid ${shown.stroke ?? (shown.fill && shown.fillOpacity === 0 ? "transparent" : "var(--color-line)")}`,
+              border: `${shown.stroke ? shown.strokeWidth : 1}px solid ${shown.stroke ?? (shown.fill && shown.fillOpacity === 0 && !fades(shown) ? "transparent" : "var(--color-line)")}`,
               borderRadius: shown.radius,
             }}
           />
@@ -424,7 +426,7 @@ const ShapeView = memo(function ShapeView({
           className="flex size-full items-center overflow-hidden whitespace-pre-wrap break-words"
           style={{
             justifyContent: justify,
-            backgroundColor: shown.fill ? seeThrough(shown.fill, shown.fillOpacity) : "transparent",
+            ...(shown.fill ? painted(shown) : { backgroundColor: "transparent" }),
             border: shown.stroke && shown.strokeWidth > 0 ? `${shown.strokeWidth}px solid ${shown.stroke}` : undefined,
             borderRadius: shape.type === "ellipse" ? "50%" : shape.type === "rect" ? shown.radius : 0,
             padding: shape.type === "text" || (!shape.text && !editing) ? 0 : 8, // without text, a box can be thinner than its padding
@@ -494,20 +496,34 @@ const ShapeView = memo(function ShapeView({
   );
 });
 
+/** A box's fill in CSS, under its outline too. */
+const painted = (s: Shape): React.CSSProperties =>
+  fades(s)
+    ? { backgroundImage: fadeCss(seeThrough(s.fill, s.fillOpacity), seeThrough(s.fade, s.fadeOpacity), wayOf(s)), backgroundOrigin: "border-box" }
+    : { backgroundColor: seeThrough(s.fill!, s.fillOpacity) };
+/** The colour in the middle of a fade. */
+const middleOf = (s: Shape & { fill: string; fade: string }) => {
+  const { colour, solid } = between(s.fill, s.fade, s.fillOpacity, s.fadeOpacity, 0.5);
+  return seeThrough(colour, solid);
+};
+
 /** A freeform shape or line: its outline, with a wide, invisible one under it so a thin line is easy to grab. */
-function PathDrawing({
-  shape,
-  fallback,
-}: {
-  shape: Pick<Shape, "points" | "curves" | "starts" | "closed" | "w" | "h" | "fill" | "fillOpacity" | "stroke" | "strokeWidth">;
-  fallback: string;
-}) {
+function PathDrawing({ shape, fallback }: { shape: Shape; fallback: string }) {
   const { points, curves, starts, closed, w, h, fill, fillOpacity, stroke, strokeWidth } = shape;
   const d = useMemo(() => pathData(drawnOutline({ points, curves, starts, w, h }), closed), [points, curves, starts, w, h, closed]);
   const outline = stroke ?? (closed ? "none" : fallback);
   const filled = closed && fill !== null;
+  const id = useId();
+  const fading = fades(shape) ? shape : null;
   return (
     <svg className="pointer-events-none absolute inset-0 overflow-visible" width={Math.max(w, 1)} height={Math.max(h, 1)} aria-hidden="true">
+      {fading && (
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" {...fadeLine(Math.max(w, 1), Math.max(h, 1), wayOf(fading))}>
+          {fadeStops(fading.fill, fading.fade, fading.fillOpacity, fading.fadeOpacity).map(({ at, colour, solid }) => (
+            <stop key={at} offset={at} stopColor={colour} stopOpacity={solid} />
+          ))}
+        </linearGradient>
+      )}
       <path
         d={d}
         fill="none"
@@ -519,8 +535,8 @@ function PathDrawing({
       />
       <path
         d={d}
-        fill={filled ? fill : "none"}
-        {...(closed ? { fillOpacity } : { strokeOpacity: fillOpacity })}
+        fill={fading ? `url(#${id})` : filled ? fill : "none"}
+        {...(fading ? {} : closed ? { fillOpacity } : { strokeOpacity: fillOpacity })}
         stroke={outline}
         strokeWidth={strokeWidth}
         strokeLinejoin="round"

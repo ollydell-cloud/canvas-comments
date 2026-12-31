@@ -107,6 +107,31 @@ describe("a see-through fill", () => {
     expect(await now()).toMatchObject({ fillOpacity: 0.7 });
   });
 
+  it("fades to another colour, a named one too, and keeps its place in a copy of the canvas", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const [id] = (await add(bo, rect(0, { fill: "#ff0000", fade: "#00FF00", fadeAngle: -90, fadeOpacity: 0, fadeFrom: 12.34 }))) as [string];
+    const is = { fill: "#ff0000", fade: "#00ff00", fadeAngle: 270, fadeOpacity: 0, fadeFrom: 12.3, fadeTo: 100 };
+    expect(await shapesOn(canvasId)).toMatchObject([is]);
+    for (const bad of [{ fade: "green" }, { fadeOpacity: 1.1 }, { fadeAngle: 400 }, { fadeFrom: -1001 }, { fadeTo: "50" }])
+      expect((await bo.ask({ type: "shape.update", shapeId: id, ...bad } as never)).type).toBe("error");
+    await bo.ask({ type: "colour.put", colour: { id: "g", name: "Leaf", value: "#00ff00" }, use: { shapeId: id, field: "fade" } });
+    await bo.ask({ type: "colour.put", colour: { id: "g", name: "Leaf", value: "#008800" } });
+    expect(await shapesOn(canvasId)).toMatchObject([{ ...is, fade: "#008800", fadeName: "g" }]);
+    const copied = await bo.ask({ type: "canvas.copy", canvasId });
+    if (copied.type !== "canvas.upsert") throw new Error(errorOf(copied));
+    expect(await shapesOn(copied.canvas.id)).toMatchObject([{ ...is, fade: "#008800", fadeName: "g" }]);
+
+    // Assistants give and read it by its name; undone, it's all as it was.
+    const ada = await server.assistant(token);
+    const style = async () => ((await ada.call("get_canvas", { canvasId })) as { shapes: { style: object }[] }).shapes[0]!.style;
+    expect(await style()).toMatchObject({ fade: "Leaf", fadeAngle: 270, fadeOpacity: 0 });
+    await ada.call("update_item", { canvasId, itemId: id, style: { fade: "#123456", fadeAngle: 10 } });
+    expect(await shapesOn(canvasId)).toMatchObject([{ fade: "#123456", fadeName: null, fadeAngle: 10 }]);
+    await ada.call("undo_last_change", { canvasId });
+    expect(await shapesOn(canvasId)).toMatchObject([{ ...is, fade: "#008800", fadeName: "g" }]);
+  });
+
   it("is given, read, copied and undone by assistants", async () => {
     const canvasId = await server.canvas("Olga");
     const bo = await server.person("Bo", canvasId);

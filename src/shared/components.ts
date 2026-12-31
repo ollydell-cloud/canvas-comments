@@ -1,5 +1,6 @@
 import { type LaidItem, layOut } from "./autoLayout.js";
 import { type Framed, framesOf } from "./frames.js";
+import { FILL_PARTS } from "./fade.js";
 import { COLOUR_FIELDS, NAME_FIELD, NAME_FIELDS, sameField, sameOwn, withoutName } from "./colours.js";
 import { byLayer, type Layered } from "./layers.js";
 import { PENDING_ASSET } from "./modelLibrary.js";
@@ -21,7 +22,7 @@ const fieldsOf = (item: AddedItem["item"]) => item as unknown as Fields;
 /** What a copy's item takes from the component's, besides its place in the frame and its layer. */
 const LOOK: Record<Kind, readonly string[]> = {
   shape:
-    "type w h rotation fill fillOpacity stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName ownColours layout scales points curves starts closed".split(
+    "type w h rotation fill fillOpacity fade fadeName fadeOpacity fadeAngle fadeFrom fadeTo stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName ownColours layout scales points curves starts closed".split(
       " ",
     ),
   note: ["text", "color"],
@@ -46,11 +47,11 @@ export const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.st
 /** What an item in a linked copy can have of its own; `isFrame`: the copy's own frame, which also has a width, and values for named colours. */
 export const ownFieldsOf = (kind: Kind, isFrame: boolean): readonly OwnField[] => (isFrame ? [...OWN_FIELDS.shape, "w", "ownColours"] : OWN_FIELDS[kind]);
 
-/** These fields, each colour with the name it comes from, and a fill with how solid it is: they go together. */
+/** These fields, each colour with the name it comes from, and a fill with how solid it is and its fade: they go together. */
 export const withNames = (keys: readonly OwnField[]): (keyof OwnValues)[] =>
   keys.flatMap((key) => {
     if (!COLOUR_FIELDS.includes(key as never)) return [key];
-    return [key, NAME_FIELD[key as (typeof COLOUR_FIELDS)[number]], ...(key === "fill" ? (["fillOpacity"] as const) : [])];
+    return [key, NAME_FIELD[key as (typeof COLOUR_FIELDS)[number]], ...(key === "fill" ? FILL_PARTS : [])];
   });
 
 /** The linked copy an item belongs to, as its frame or in it, if any. */
@@ -336,7 +337,7 @@ export function trespasses<S extends Shape>(shapes: readonly S[], edits: readonl
     const changed = differing(fieldsOf(item.item), fields, [
       ...OWN_FIELDS[item.kind],
       ...NAME_FIELDS,
-      ...(item.kind === "shape" ? ["fillOpacity"] : []),
+      ...(item.kind === "shape" ? FILL_PARTS : []),
       "ticks",
       ...(isFrame ? ["ownColours"] : []),
       ...(whole ? ["x", "y", "z"] : []),

@@ -145,6 +145,7 @@ import { colourNamed, editedColours, type Taking, withNamed } from "./colours.js
 import { type ColourServer, handleColourMessage, isColourMessage } from "./colourMessages.js";
 import {
   COLOUR_FIELDS,
+  withoutName,
   coloursAt,
   NAME_FIELD,
   nameOf,
@@ -2919,7 +2920,7 @@ function takersOf(canvas: Canvas, taking: readonly Taking[], colours: readonly N
           replace.includes(shape[field]) &&
           !nameOf(shape, field, colours) &&
           had?.[NAME_FIELD[field]] === undefined &&
-          (!own || own.includes(field)),
+          (!own || own.includes(withoutName(field) as OwnField)),
       );
       if (fields.length === 0) continue;
       if (canvas.lockedItems.includes(shape.id) || (key && claims.heldByOther(canvas.id, [shape.id], key))) left.add(shape.id);
@@ -3206,6 +3207,11 @@ function fieldsOf(f: McpItem): AssistantChanges {
         rotation,
         fill,
         fillOpacity,
+        fade,
+        fadeOpacity,
+        fadeAngle,
+        fadeFrom,
+        fadeTo,
         stroke,
         strokeWidth,
         radius,
@@ -3214,6 +3220,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
         align,
         textColor,
         fillName,
+        fadeName,
         strokeName,
         textColorName,
       } = f.item;
@@ -3229,6 +3236,11 @@ function fieldsOf(f: McpItem): AssistantChanges {
           rotation,
           fill,
           fillOpacity,
+          fade,
+          fadeOpacity,
+          fadeAngle,
+          fadeFrom,
+          fadeTo,
           stroke,
           strokeWidth,
           radius,
@@ -3237,6 +3249,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
           align,
           textColor,
           fillName,
+          fadeName,
           strokeName,
           textColorName,
         },

@@ -2092,6 +2092,12 @@ components:
           closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           fillOpacity: { $ref: "#/components/schemas/FillOpacity" }
+          fade: { $ref: "#/components/schemas/ShapeColor", description: "The colour the fill fades to, or null for none." }
+          fadeName: { $ref: "#/components/schemas/ColourName" }
+          fadeOpacity: { type: number, minimum: 0, maximum: 1 }
+          fadeAngle: { type: number, minimum: -360, maximum: 360, description: "Degrees: 0 up, 90 to the right, 180 down." }
+          fadeFrom: { type: number, minimum: -1000, maximum: 1000, description: "Percent of the way over the shape, as in CSS." }
+          fadeTo: { type: number, minimum: -1000, maximum: 1000 }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
           radius: { type: number, minimum: 0, maximum: 1000 }
           text: { type: string, maxLength: 5000 }
@@ -2133,6 +2139,12 @@ components:
           closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           fillOpacity: { $ref: "#/components/schemas/FillOpacity" }
+          fade: { $ref: "#/components/schemas/ShapeColor", description: "The colour the fill fades to, or null for none." }
+          fadeName: { $ref: "#/components/schemas/ColourName" }
+          fadeOpacity: { type: number, minimum: 0, maximum: 1 }
+          fadeAngle: { type: number, minimum: -360, maximum: 360, description: "Degrees: 0 up, 90 to the right, 180 down." }
+          fadeFrom: { type: number, minimum: -1000, maximum: 1000, description: "Percent of the way over the shape, as in CSS." }
+          fadeTo: { type: number, minimum: -1000, maximum: 1000 }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
           radius: { type: number, minimum: 0, maximum: 1000 }
           text: { type: string, maxLength: 5000 }
@@ -2463,7 +2475,7 @@ components:
                 required: [shapeId, field]
                 properties:
                   shapeId: { $ref: "#/components/schemas/Id" }
-                  field: { enum: [fill, stroke, textColor] }
+                  field: { enum: [fill, stroke, textColor, fade] }
           requestId: { $ref: "#/components/schemas/RequestId" }
     colourDelete:
       name: colour.delete
@@ -3764,7 +3776,7 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, scales, ownSizes, component, copyOf, parts, points, curves, starts, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, fade, fadeName, fadeOpacity, fadeAngle, fadeFrom, fadeTo, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, scales, ownSizes, component, copyOf, parts, points, curves, starts, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -3801,6 +3813,12 @@ components:
         rotation: { type: number, minimum: 0, maximum: 359 }
         fill: { $ref: "#/components/schemas/ShapeColor" }
         fillOpacity: { $ref: "#/components/schemas/FillOpacity" }
+        fade: { $ref: "#/components/schemas/ShapeColor", description: "The colour the fill fades to, or null for none." }
+        fadeName: { $ref: "#/components/schemas/ColourName" }
+        fadeOpacity: { type: number, minimum: 0, maximum: 1 }
+        fadeAngle: { type: number, minimum: -360, maximum: 360, description: "Degrees: 0 up, 90 to the right, 180 down." }
+        fadeFrom: { type: number, minimum: -1000, maximum: 1000, description: "Percent of the way over the shape, as in CSS." }
+        fadeTo: { type: number, minimum: -1000, maximum: 1000 }
         stroke: { $ref: "#/components/schemas/ShapeColor" }
         strokeWidth: { type: number }
         radius: { type: number }

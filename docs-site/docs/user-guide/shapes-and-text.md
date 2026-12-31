@@ -29,6 +29,7 @@ Select a shape to open a bar with its options:
 
 - **Fill**, **Outline** and **Text colour**: pick a colour, **+** for any colour, or the crossed-out circle for none. **Name this colour** lets you [change it everywhere at once](#named-colours).
 - **See-through**, under the fill or a line's colour: how much of what's behind it shows, up to 95%, or 100% for a frame. The words and the outline stay solid, so you can put a dark, see-through box over a photo and read white words on it.
+- **Fade to**, under the fill: a second colour, for a fill that goes from one to the other. **Direction** says which way: 0° is up, 90° to the right and 180° down. **See-through** there is for the second colour: at 100% the fill fades away to nothing. **No fade** (the crossed-out circle) makes it one colour again.
 - **Thickness**: how thick the outline is, or the line.
 - **Corners** (rectangles): from square to fully round.
 - **Angle**: turn it, from −180° to 179°. **Reset** makes it level again.
@@ -91,7 +92,7 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 - **Two frames that overlap** each keep what's in them. Drop a frame with its middle inside a larger one, and it goes in that one with everything in it.
 - **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
-- **Edit frame** (the sliders): any other colour for its fill, how **See-through** that is, an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas. At 100% see-through there's no line either, only what's in the frame and its name.
+- **Edit frame** (the sliders): any other colour for its fill, how **See-through** that is, what it fades to (**Fade to**), an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas. At 100% see-through there's no line either, only what's in the frame and its name.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
 - **Resize what's in it too:** turn this on in **Edit frame** to resize the frame and everything in it as one, by its corners: shapes, words, lines, pictures and rows. Notes, checklists, highlighter lines and linked copies keep their size and go along. It stops where something can't get smaller, such as words at size 8. If something in the frame is [locked](layers.md#lock), nothing changes until you unlock it.
 - **Download** (the arrow in the bar): saves the frame and what's in it as a picture or a web page, below.
@@ -267,7 +268,9 @@ An **SVG** file, as logos and icons mostly are, becomes shapes you can change: t
 - **It's as large as the file says,** at most 480 units. A file that doesn't say becomes at least 100.
 - **Lines** always have round ends and corners here, so square ones look a little different.
 
-Some things can't be shown with shapes: gradients, text, dashed lines, shadows, masks, and more than 200 parts. A file with any of those is added as a picture, as other pictures are, and a message says why.
+A gradient from one colour to another in a straight line becomes a [fade](#change-a-shape) you can change.
+
+Some things can't be shown with shapes: round gradients and those of several colours, text, dashed lines, shadows, masks, and more than 200 parts. A file with any of those is added as a picture, as other pictures are, and a message says why.
 
 ### Move it and change its look
 

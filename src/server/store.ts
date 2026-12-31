@@ -1,3 +1,4 @@
+import { FILL_DEFAULTS } from "../shared/fade.js";
 import { mergedLayout } from "../shared/autoLayout.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
@@ -542,6 +543,7 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
         shape.fillName === undefined ||
         shape.ownColours === undefined ||
         shape.fillOpacity === undefined ||
+        shape.fade === undefined ||
         (shape.layout !== null && shape.layout.wrap === undefined);
       shape.layout ??= null; // saved before frames had layouts
       shape.points ??= null; // and before freeform shapes
@@ -558,6 +560,7 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
       shape.textColorName ??= null;
       shape.ownColours ??= null; // before frames had values of their own
       shape.fillOpacity ??= 1; // before see-through fills
+      if (shape.fade === undefined) Object.assign(shape, { ...FILL_DEFAULTS, fillOpacity: shape.fillOpacity }); // and before they faded
       if (shape.layout) shape.layout = mergedLayout(null, shape.layout) as FrameLayout;
       return old;
     });

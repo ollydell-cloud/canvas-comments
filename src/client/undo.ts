@@ -25,7 +25,7 @@ import type {
   NamedColour,
 } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
-import { COLOUR_FIELDS, NAME_FIELD, type OwnColours, patchTo, sameField, sameOwn, withoutName } from "../shared/colours.js";
+import { COLOUR_FIELDS, NAME_FIELD, NAME_FIELDS, type OwnColours, patchTo, sameField, sameOwn, withoutName } from "../shared/colours.js";
 import { type Kind, type Link, linkOf, ownFieldsOf, withNames } from "../shared/components.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
 
@@ -233,7 +233,7 @@ const shapeDiffering = (shape: Shape, fields: ShapeFields): ShapeFields => {
   const own = Object.entries(ownColours ?? {}).filter(([id, value]) => (shape.ownColours?.[id] ?? null) !== value);
   for (const key of COLOUR_FIELDS) if (key in rest && sameField(key, shape, rest)) for (const k of [key, NAME_FIELD[key]] as const) delete rest[k];
   const same = points === undefined || JSON.stringify([points, curves, starts]) === JSON.stringify([shape.points, shape.curves, shape.starts]);
-  const colours = Object.fromEntries(Object.entries(rest).filter(([key]) => key !== "fillOpacity" && COLOUR_FIELDS.includes(withoutName(key) as never)));
+  const colours = Object.fromEntries(Object.entries(rest).filter(([key]) => ([...COLOUR_FIELDS, ...NAME_FIELDS] as string[]).includes(key)));
   return {
     ...differing(shapeView(shape), rest),
     ...colours,

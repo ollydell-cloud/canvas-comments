@@ -53,6 +53,27 @@ describe("pageItems", () => {
     expect(fields(items[3])).toMatchObject({ fill: "#ff0000", stroke: null, radius: 8 });
   });
 
+  it("keeps a box's fade: a plain one, one with words, a frame, and one round a frame that shows nothing", () => {
+    const fade = { fade: "#0000ff", fadeOpacity: 1, fadeAngle: 90, fadeFrom: 0, fadeTo: 100 };
+    const has = { fill: "#ff0000", fade };
+    expect(fields(page([box(0, 0, 40, 30, has)])[1])).toMatchObject({ type: "rect", fill: "#ff0000", ...fade });
+    expect(fields(page([box(0, 0, 200, 60, { ...has, kids: [words(50, 20, 100, 20, { align: "center", longest: 100 })] })])[1])).toMatchObject({
+      text: "Fresh bread",
+      ...fade,
+    });
+    const two = [words(10, 10, 80, 20), picture(200, 200, 50, 50)];
+    expect(fields(page([box(0, 0, 400, 300, { ...has, kids: two }), picture(600, 0, 50, 50)])[1])).toMatchObject({ type: "frame", ...fade });
+    // Round a row as large as itself, that has no colour: the row is the one frame, and fades.
+    const row = box(0, 0, 400, 80, { kids: [picture(10, 10, 60, 60), picture(80, 10, 60, 60), picture(150, 10, 60, 60)] });
+    const [, one] = page([box(0, 0, 400, 80, { ...has, kids: [row] }), picture(600, 0, 50, 50)]);
+    expect(fields(one)).toMatchObject({ type: "frame", fill: "#ff0000", ...fade });
+    // Of the page itself, though it's all there is.
+    expect(fields(pageItems(box(0, 0, 400, 300, { ...has, kids: [box(20, 20, 300, 200, { kids: two })] }), "Page")[0])).toMatchObject({
+      fill: "#ff0000",
+      ...fade,
+    });
+  });
+
   it("keeps a see-through box as it is, but not where what's behind it isn't there any more", () => {
     const clear = { fill: "#777777", clear: { color: "#111111", opacity: 0.6 } };
     const seen = { fill: "#111111", fillOpacity: 0.6 };

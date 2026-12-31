@@ -177,6 +177,11 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
     // Rounded first: 0.05 may come as a hair less.
     fields.fillOpacity = Math.round(inRange(msg.fillOpacity, kind === "frame" ? 0 : LIMITS.shapeOpacityMin, 1, "fill's opacity", 0.01) * 100) / 100;
   }
+  if (msg.fade !== undefined) fields.fade = cleanShapeColor(msg.fade, "fade");
+  if (msg.fadeOpacity !== undefined) fields.fadeOpacity = inRange(msg.fadeOpacity, 0, 1, "fade's opacity", 0.01);
+  if (msg.fadeAngle !== undefined) fields.fadeAngle = ((inRange(msg.fadeAngle, -360, 360, "fade's angle", 0.1) % 360) + 360) % 360;
+  for (const key of ["fadeFrom", "fadeTo"] as const)
+    if (msg[key] !== undefined) fields[key] = inRange(msg[key], -LIMITS.fadeReachMax, LIMITS.fadeReachMax, "fade's start and end", 0.1);
   if (msg.stroke !== undefined) fields.stroke = cleanShapeColor(msg.stroke, "stroke");
   if (msg.strokeWidth !== undefined) {
     // To a tenth: a drawing's lines, made smaller or larger, are any width.
@@ -216,6 +221,7 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     canvasId,
     ...(type === "path" ? pathLook(fields.closed ?? false) : SHAPE_DEFAULTS[type]),
     fillName: null,
+    fadeName: null,
     strokeName: null,
     textColorName: null,
     layout: null,
@@ -250,6 +256,11 @@ const LOOK = [
   "rotation",
   "fill",
   "fillOpacity",
+  "fade",
+  "fadeOpacity",
+  "fadeAngle",
+  "fadeFrom",
+  "fadeTo",
   "stroke",
   "strokeWidth",
   "radius",

@@ -1,5 +1,6 @@
 import { inOrder, type LaidItem } from "./autoLayout.js";
 import { framesOf } from "./frames.js";
+import { fadeCss, fadeLine, fades, fadeStops, wayOf } from "./fade.js";
 import { drawnOutline, pathData } from "./path.js";
 import { type ColourField, coloursAt, nameOf } from "./colours.js";
 import type { CanvasImage, FrameLayout, NamedColour, Shape } from "./protocol.js";
@@ -44,6 +45,15 @@ const clear = (css: string, opacity: number): string => {
   const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(css.slice(i, i + 2), 16));
   return css.startsWith("#") ? `rgb(${r} ${g} ${b} / ${share})` : `color-mix(in srgb, ${css} ${share}, transparent)`;
 };
+
+/** A box's fill: a colour, or one that fades, under its outline too. */
+const filled = (shape: Shape, paint: (field: ColourField) => string): Css =>
+  fades(shape)
+    ? {
+        "background-image": fadeCss(clear(paint("fill"), shape.fillOpacity), clear(paint("fade"), shape.fadeOpacity), wayOf(shape)),
+        ...(shape.stroke && shape.strokeWidth > 0 && shape.type !== "frame" && { "background-origin": "border-box" }),
+      }
+    : { "background-color": clear(paint("fill"), shape.fillOpacity) };
 
 /** Style rules, by property. */
 type Css = Record<string, string | number>;
@@ -198,12 +208,21 @@ function placed(node: Node, parent: Node | null, tall: boolean): Css {
   return { flex: `0 ${keeps ? 0 : 1} ${px(box.w)}`, "max-width": "100%", ...min, ...self, ...height(own) };
 }
 
+/** A freeform shape's fade, before it. */
+function gradient(id: string, shape: Shape, w: number, h: number, paint: (field: ColourField) => string): string {
+  const { x1, y1, x2, y2 } = fadeLine(w, h, wayOf(shape));
+  const stops = fadeStops(paint("fill"), paint("fade"), shape.fillOpacity, shape.fadeOpacity)
+    .map(({ at, colour, solid }) => `<stop offset="${at}" stop-color="${colour}"${solid < 1 ? ` stop-opacity="${solid}"` : ""}/>`)
+    .join("");
+  return `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops}</linearGradient></defs>`;
+}
+
 /** Only an outline of its own is in the page: the thin line round a frame without one is the canvas's, to show where it is. */
 function frameCss(shape: Shape, page: boolean, paint: (field: ColourField) => string): Css {
   const { layout, fill, fillOpacity, stroke, strokeWidth, radius } = shape;
   return {
     // A page that's see-through is that once: its body has the colour.
-    ...(!(page && fill && fillOpacity < 1) && { "background-color": fill ? clear(paint("fill"), fillOpacity) : THEME.card }),
+    ...(!(page && fill && fillOpacity < 1 && !fades(shape)) && (fill ? filled(shape, paint) : { "background-color": THEME.card })),
     // Over the background and under what's in it, taking no room, as on the canvas.
     ...(stroke && strokeWidth > 0 && { "box-shadow": `inset 0 0 0 ${px(strokeWidth)} ${paint("stroke")}` }),
     ...(radius > 0 && { "border-radius": px(radius) }),
@@ -254,6 +273,7 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
   const palette = new Palette(colours);
   const heading = headingOf(root);
 
+  let drawnFades = 0;
   const write = (node: Node, parent: Node | null, depth: number, round: readonly NamedColour[]): string => {
     const pad = "  ".repeat(depth);
     if (node.kind === "image") {
@@ -273,12 +293,13 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
     if (shape.type === "line" || shape.type === "path") {
       const [w, h] = [Math.max(box.w, 1), Math.max(box.h, 1)];
       const stroke = shape.stroke ? paint("stroke") : shape.closed ? "none" : THEME.text;
-      const look = `fill="${shape.closed && shape.fill ? paint("fill") : "none"}" stroke="${stroke}" stroke-width="${shape.strokeWidth}"${shape.fillOpacity < 1 ? ` ${shape.closed ? "fill" : "stroke"}-opacity="${shape.fillOpacity}"` : ""} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+      const fading = fades(shape) ? `fade-${++drawnFades}` : null;
+      const look = `fill="${fading ? `url(#${fading})` : shape.closed && shape.fill ? paint("fill") : "none"}" stroke="${stroke}" stroke-width="${shape.strokeWidth}"${shape.fillOpacity < 1 && !fading ? ` ${shape.closed ? "fill" : "stroke"}-opacity="${shape.fillOpacity}"` : ""} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
       const [x1, y1] = [shape.x - box.x, shape.y - box.y];
       const drawn =
         shape.type === "line"
           ? `<line x1="${x1}" y1="${y1}" x2="${x1 + shape.w}" y2="${y1 + shape.h}" ${look}/>`
-          : `<path d="${pathData(drawnOutline(shape), shape.closed)}" ${look}/>`;
+          : `${fading ? gradient(fading, shape, w, h, paint) : ""}<path d="${pathData(drawnOutline(shape), shape.closed)}" ${look}/>`;
       const name = classes.add(shape.type === "line" ? "line" : "drawing", {
         display: "block",
         ...placed(node, parent, false),
@@ -314,10 +335,10 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
     const above = Math.max(0, Math.min(BOX_PADDING, (box.h - shape.fontSize * 1.25) / 2 - (shape.stroke ? shape.strokeWidth : 0)));
     const css: Css = {
       ...placed(node, parent, true),
-      ...(!isText && shape.fill && { "background-color": clear(paint("fill"), shape.fillOpacity) }),
+      ...(!isText && shape.fill && filled(shape, paint)),
       ...(shape.stroke && shape.strokeWidth > 0 && { border: `${px(shape.strokeWidth)} solid ${paint("stroke")}` }),
       ...(shape.type === "ellipse" ? { "border-radius": "50%" } : !isText && shape.radius > 0 && { "border-radius": px(shape.radius) }),
-      ...(isText && shape.fill && { "background-color": clear(paint("fill"), shape.fillOpacity) }),
+      ...(isText && shape.fill && filled(shape, paint)),
       ...(!isText && shape.text && { padding: `${px(above)} ${px(BOX_PADDING)}` }),
       ...(shape.text && { "align-content": "center", ...textCss(shape, paint) }),
       ...turned,
@@ -328,8 +349,10 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
   };
 
   const body = write(root, null, 1, colours);
-  const { fill, fillOpacity, text } = root.shape;
-  const background = fill ? clear(palette.of(root.shape, "fill", colours), fillOpacity) : THEME.card;
+  const { fill, fillOpacity, fadeOpacity, text } = root.shape;
+  // One that fades, and lets what's behind it show, has the usual page behind it.
+  const clearFade = fades(root.shape) && Math.min(fillOpacity, fadeOpacity) < 1;
+  const background = fill && !clearFade ? clear(palette.of(root.shape, "fill", colours), fillOpacity) : THEME.card;
   return `<!doctype html>
 <html>
 <head>

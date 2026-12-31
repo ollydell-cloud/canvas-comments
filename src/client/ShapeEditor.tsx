@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { type ColourField, NAME_FIELD, type NameField, nameOf } from "../shared/colours.js";
+import type { FillPart } from "../shared/fade.js";
 import { LIMITS, type NamedColour, type Shape } from "../shared/protocol.js";
 import { SHAPE_FILLS, SHAPE_LINE_COLORS } from "./CanvasToolbar.js";
 import { CloseButton } from "./CloseButton.js";
@@ -14,7 +15,7 @@ import type { ColourUse } from "./useUndo.js";
 /** How long a change rests before it's sent, as in the model editor: dragging a slider sends once, when it stops. */
 const SEND_AFTER_MS = 300;
 
-type Fields = Pick<ShapeFields, ColourField | NameField | "fillOpacity" | "strokeWidth" | "radius" | "rotation" | "scales">;
+type Fields = Pick<ShapeFields, ColourField | NameField | FillPart | "strokeWidth" | "radius" | "rotation" | "scales">;
 
 interface Props {
   shape: Shape;
@@ -149,6 +150,38 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
         />
       )}
       {!isLine && shown.fill !== null && clear}
+      {!isLine && shown.fill !== null && (
+        <div role="group" aria-label="Fade">
+          <ColourChoice
+            heading="Fade to"
+            {...choice("fade")}
+            colours={SHAPE_FILLS}
+            none="No fade"
+            value={shown.fade}
+            onChange={(fade, fadeName) => change({ fade, fadeName })}
+          />
+          {shown.fade !== null && (
+            <div className={sliders}>
+              <SliderRow
+                label="See-through"
+                value={Math.round((1 - shown.fadeOpacity) * 100)}
+                step={1}
+                format={(v) => `${v}%`}
+                limits={{ min: 0, max: 100 }}
+                onChange={(v) => change({ fadeOpacity: (100 - v) / 100 })}
+              />
+              <SliderRow
+                label="Direction"
+                value={Math.round(shown.fadeAngle) % 360}
+                step={5}
+                format={(v) => `${v}°`}
+                limits={{ min: 0, max: 355 }}
+                onChange={(fadeAngle) => change({ fadeAngle })}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* An outline without a thickness would need one. */}
       {(!onlyColours || shape.strokeWidth > 0) && (

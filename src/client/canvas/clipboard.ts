@@ -1,3 +1,4 @@
+import { FILL_DEFAULTS, FILL_PARTS } from "../../shared/fade.js";
 import { NAME_FIELDS, namesThere } from "../../shared/colours.js";
 import { boundsOf } from "../../shared/arrange.js";
 import { PENDING_ASSET } from "../../shared/modelLibrary.js";
@@ -96,7 +97,6 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
         h,
         rotation,
         fill,
-        fillOpacity,
         stroke,
         strokeWidth,
         radius,
@@ -115,7 +115,7 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
       const names = Object.fromEntries(NAME_FIELDS.flatMap((key) => (i[key] ? [[key, i[key]]] : [])));
       const look = {
         fill,
-        ...(fillOpacity < 1 && { fillOpacity }),
+        ...Object.fromEntries(FILL_PARTS.flatMap((key) => (key !== "fadeName" && i[key] !== FILL_DEFAULTS[key] ? [[key, i[key]]] : []))),
         stroke,
         strokeWidth,
         radius,

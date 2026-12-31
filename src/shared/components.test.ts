@@ -19,6 +19,7 @@ import {
 import { PENDING_ASSET } from "./modelLibrary.js";
 import { COLOUR_FIELDS, coloursAt, NAME_FIELD, offNames, patched, recoloured, withoutName } from "./colours.js";
 import { frameContents, framesOf } from "./frames.js";
+import { FILL_PARTS } from "./fade.js";
 import { byLayer } from "./layers.js";
 import { type AddedItem, type FrameLayout, type NamedColour, type OwnField, type Shape } from "./protocol.js";
 
@@ -34,6 +35,12 @@ const shape = (fields: Partial<Shape> & { id: string }): Shape => ({
   rotation: 0,
   fill: "#ffffff",
   fillOpacity: 1,
+  fade: null,
+  fadeName: null,
+  fadeOpacity: 1,
+  fadeAngle: 180,
+  fadeFrom: 0,
+  fadeTo: 100,
   stroke: null,
   strokeWidth: 0,
   radius: 0,
@@ -205,13 +212,13 @@ class Board {
   private looks(s: Shape, corner: Shape, own: readonly OwnField[], placed: boolean) {
     const { x, y, w, h, type, rotation, strokeWidth, radius, fontSize, layout } = s;
     const words: Record<string, unknown> = Object.fromEntries(
-      ["text", "fill", "fillOpacity", "stroke", "textColor", "fillName", "strokeName", "textColorName", "color"].map((key) => [
+      ["text", "fill", ...FILL_PARTS, "stroke", "textColor", "fillName", "strokeName", "textColorName", "color"].map((key) => [
         key,
         own.includes(withoutName(key) as OwnField) ? "its own" : s[key as keyof Shape],
       ]),
     );
     // The same name can be another colour where a copy is.
-    for (const key of COLOUR_FIELDS) if (s[NAME_FIELD[key]] && !own.includes(key)) words[key] = "its name's";
+    for (const key of COLOUR_FIELDS) if (s[NAME_FIELD[key]] && !own.includes(withoutName(key) as OwnField)) words[key] = "its name's";
     if (!own.includes("ownColours")) words.ownColours = s.ownColours;
     const place = placed && { x: Math.round((x - corner.x) * 10), y: Math.round((y - corner.y) * 10), w, h };
     return { ...place, type, rotation, strokeWidth, radius, fontSize, layout, ...words };
@@ -312,6 +319,14 @@ describe("components", () => {
     expect(board.get(copy).parts!.title!.own).toEqual([]);
     board.change([{ id: "title", fields: { fillOpacity: 1 } }]);
     expect(board.get(title).fillOpacity).toBe(1);
+    // And what it fades to, any part of it.
+    board.change([{ id: title, fields: { fadeAngle: 90 } }]);
+    board.change([{ id: "title", fields: { fill: "#00ff00", fade: "#0000ff", fadeAngle: 45 } }]);
+    expect(board.get(title)).toMatchObject({ fill: "#ff0000", fade: null, fadeAngle: 90 });
+    board.change([{ id: title, fields: { fill: "#00ff00", fade: "#0000ff", fadeAngle: 45 } }]);
+    expect(board.get(copy).parts!.title!.own).toEqual([]);
+    board.change([{ id: "title", fields: { fadeFrom: 20, fadeTo: 60 } }]);
+    expect(board.get(title)).toMatchObject({ fadeFrom: 20, fadeTo: 60 });
   });
 
   it("lets a copy move and go as a whole, and nothing in it by itself", () => {
@@ -541,6 +556,16 @@ describe("components, changed at random", () => {
     const colour = (): Partial<Shape> => {
       const named = random() < 0.5 ? pick(names) : undefined;
       const solid = random() < 0.4 ? { fillOpacity: pick([0.2, 0.5, 1]) } : {};
+      if (random() < 0.3) {
+        const faded = random() < 0.5 ? pick(names) : null;
+        const to = { fade: faded ? (board.colours.find((c) => c.id === faded)?.value ?? plain()) : plain(), fadeName: faded };
+        return pick([
+          { ...to, fadeAngle: pick([0, 90]), fadeOpacity: pick([0, 1]) },
+          { fade: null, fadeName: null },
+          { fadeAngle: pick([0, 45]) },
+          { ...solid, fill: plain(), ...to },
+        ]);
+      }
       if (random() < 0.2) return { fillOpacity: pick([0.2, 0.5, 1]) }; // only that
       return named
         ? { ...solid, fill: board.colours.find((c) => c.id === named)?.value ?? plain(), fillName: named }
@@ -565,8 +590,11 @@ describe("components, changed at random", () => {
         board
           .live()
           .map(({ item }) => {
-            const { id, x, y, w, h, text, fill, fillOpacity, fillName, color } = item as unknown as Record<string, unknown>;
-            return [id, x, y, w, h, text, fill, fillOpacity, fillName, color];
+            const { id, x, y, w, h, text, fill, fillOpacity, fillName, fade, fadeName, fadeOpacity, fadeAngle, color } = item as unknown as Record<
+              string,
+              unknown
+            >;
+            return [id, x, y, w, h, text, fill, fillOpacity, fillName, fade, fadeName, fadeOpacity, fadeAngle, color];
           })
           .sort(),
       );
