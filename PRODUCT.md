@@ -37,7 +37,7 @@ When two good options compete, these decide.
 | | Goal | Where it stands |
 |---|---|---|
 | 1 | **Assistants that change the canvas** | Built: they add, change, arrange and delete items, and show while they work |
-| 2 | **Comments as the way to steer them** | Built: mention an assistant, or your own agent, in a thread |
+| 2 | **Comments as the way to steer them** | Built: mention an assistant, or your own agent, in a thread. A dot shows what's new for you, such as its answer. **Next:** the same on the dashboard |
 | 3 | **Several assistants at once** | Mostly: they take turns in a thread, hand over, and claim the items they're working on. Splitting one job between several was built, tried and taken out: it wasn't faster (`DECISIONS.md`, 169) |
 | 4 | **Drawing and layout** | Mostly: shapes, text, frames, rows and columns, a pen, layers and components are built. **Next:** what people ask for once they use components |
 | 5 | **A canvas as a file** | Mostly: people and their assistants can save a whole canvas as one file, and make a new one from it. **Next,** if people keep canvases in Git: opening a file into the canvas it came from |

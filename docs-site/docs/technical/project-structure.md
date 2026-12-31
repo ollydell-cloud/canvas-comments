@@ -31,7 +31,8 @@ sidebar_label: Project structure
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
-│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini, @OpenRouter, @Ollama): mentionedProviders() for the server, mentionParts() for highlighting
+│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini, @OpenRouter, @Ollama): mentionedProviders() for the server, mentionParts() for highlighting; and of people: peopleMentioned()
+│   │   ├── newForYou.ts       What's new for someone: newFor(), and what they've read (Reads); newForYou.test.ts beside it
 │   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
@@ -188,6 +189,7 @@ sidebar_label: Project structure
 │   │   ├── mentionAnswers.test.ts Tests for whole answers to a mention on a real server: the canvas changed, undone and stopped
 │   │   ├── mentionInbox.ts    MentionInbox: mentions of people's own agents by their tokens' handles, waiting for get_mentions (memory only)
 │   │   ├── mentionInbox.test.ts Tests for queueing, waiting, marking and dropping them
+│   │   ├── reads.ts           What signed-in people have read: ReadStore (reads.json), cleanRead(); reads.test.ts beside it, on the running server
 │   │   ├── tokens.ts          Personal access tokens for the MCP endpoint's write tools: TokenStore (tokens.json, hashes only), /api/tokens
 │   │   ├── apiKeys.ts         People's own AI API keys: ApiKeyStore (secrets/api-keys.json, AES-256-GCM under KEYS_SECRET, each key's model), /api/keys
 │   │   ├── apiKeys.test.ts    Tests for the key encryption and routes
@@ -284,6 +286,8 @@ sidebar_label: Project structure
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
 │       ├── playback.ts        Playback order and position (pure functions)
+│       ├── useNews.ts         What's new for me on a canvas, and marking it read: useNews(), ReadsHere
+│       ├── NewDot.tsx         The blue dot on what has something new for me
 │       ├── newArrivals.ts     Holds other people's new threads back from the list (the "N new comments" button)
 │       ├── newArrivals.test.ts  Tests for which threads are held back
 │       ├── playback.test.ts   Tests for playback order and position

@@ -7,6 +7,7 @@ import { Liveness, OPEN_TIMEOUT_MS, SYNC_FAILURES_BEFORE_RELOAD, retryDelay } fr
 import { useOnline } from "./online.js";
 import { LISTS } from "./undo.js";
 import { linkedParts } from "../shared/components.js";
+import type { Reads } from "../shared/newForYou.js";
 import {
   type Anchor,
   type Accounts,
@@ -91,6 +92,8 @@ export interface Realtime {
   avatars: Avatars;
   /** Signed-in accounts by name: their pictures, and that their names are theirs. */
   accounts: Accounts;
+  /** What I've read, for someone who signed in: null until the server has said, and for a typed name. */
+  reads: Reads | null;
   /** Who is writing in which thread, everyone included. */
   typing: Typing;
   /** Assistants waiting for their turn in each thread, next first. */
@@ -299,6 +302,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
   const [accounts, setAccounts] = useState<Accounts>({});
+  const [reads, setReads] = useState<Reads | null>(null);
   const [typing, setTyping] = useState<Typing>({});
   const [undoable, setUndoable] = useState<ReadonlySet<string>>(NONE);
   const [claims, setClaims] = useState<readonly ItemClaim[]>([]);
@@ -717,6 +721,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "accounts":
             setAccounts(msg.accounts);
             break;
+          case "reads":
+            setReads(msg.reads);
+            break;
           case "typing":
             setTyping((prev) => othersTyping(prev, msg.typing, author));
             setTurnsWaiting((prev) => othersTyping(prev, msg.waiting ?? {}, "")); // keeps the same object when nothing changed
@@ -926,6 +933,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     online,
     avatars,
     accounts,
+    reads,
     typing,
     turnsWaiting,
     claims,

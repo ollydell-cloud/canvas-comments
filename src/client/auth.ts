@@ -36,15 +36,18 @@ export async function nameTaken(name: string): Promise<boolean> {
 /** Where the typed name and the avatar colour are kept on this device. */
 export const NAME_KEY = "canvas-comments:author";
 export const COLOR_KEY = "canvas-comments:avatar-color";
+/** Where what a typed name has read is (useNews.ts). */
+export const READS_KEY = "canvas-comments:reads";
 
 /**
- * Signs out completely: ends a Google or GitHub sign-in, forgets the typed name and colour on this
+ * Signs out completely: ends a Google or GitHub sign-in, forgets the typed name, colour and what's read on this
  * device, and goes to the home page (the website at `/`), which needs no name.
  */
 export async function signOut(): Promise<void> {
   await fetch("/auth/signout", { method: "POST" }).catch(() => undefined);
   localStorage.removeItem(NAME_KEY);
   localStorage.removeItem(COLOR_KEY);
+  localStorage.removeItem(READS_KEY);
   location.assign("/");
 }
 

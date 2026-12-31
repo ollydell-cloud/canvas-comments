@@ -174,6 +174,7 @@ import {
   withLinks,
 } from "../shared/components.js";
 import { handleItemMessage, isItemMessage, type ItemServer } from "./itemMessages.js";
+import { cleanRead, ReadStore } from "./reads.js";
 import { aboutThread, handleThreadMessage, isThreadMessage, type ThreadServer } from "./threadMessages.js";
 import { InTurn } from "./inTurn.js";
 import { ModelJobs } from "./modelJobs.js";
@@ -344,6 +345,7 @@ for (const canvas of canvases.list()) {
 const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 /** Waits for every pending write to reach the disk. */
 const accounts = new AccountStore(path.resolve(DATA_ROOT, "accounts.json"));
+const reads = new ReadStore(path.resolve(DATA_ROOT, "reads.json"));
 const SESSION_SECRET = process.env.SESSION_SECRET;
 /** What the browser may know of the environment (`GET /api/config`): public by nature. */
 const KEYS_SECRET = process.env.KEYS_SECRET?.trim() ?? "";
@@ -367,9 +369,20 @@ const CLIENT_CONFIG: ClientConfig = {
 // Personal access tokens for the MCP endpoint's write tools: hashes only (tokens.ts).
 const tokens = new TokenStore(path.resolve(DATA_ROOT, "tokens.json"));
 const flushAll = () =>
-  Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), tokens.flush(), apiKeys?.flush(), history.flush(), trash.flush()]);
+  Promise.all([
+    store.flush(),
+    canvases.flush(),
+    avatars.flush(),
+    accounts.flush(),
+    reads.flush(),
+    tokens.flush(),
+    apiKeys?.flush(),
+    history.flush(),
+    trash.flush(),
+  ]);
 await avatars.load();
 await accounts.load();
+await reads.load();
 await tokens.load();
 
 // ---------- HTTP: health check, read-only API, docs, built client ----------
@@ -1109,6 +1122,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "assistant.restore": "notes",
   "assistant.clear": "notes",
   "mention.stop": "actions",
+  "threads.read": "actions", // one for all of **Mark all as read**, and none for a thread with nothing new
   "assistant.ask": "actions",
   "feed.watch": "actions",
 };
@@ -4257,6 +4271,7 @@ const CANVAS_SERVER: CanvasServer<Asker> = {
   items: { notes, diagrams, widgets, models, checklists, strokes, videos, images, assistants, shapes },
   threads: store,
   trash,
+  reads,
   history,
   thumbnails,
   hasUpload: (file) => uploads.has(file),
@@ -4413,6 +4428,7 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
     if (color && avatars.set(author, color)) broadcast({ type: "avatars", avatars: avatars.all() }, "everyone");
     else send(ws, { type: "avatars", avatars: avatars.all() });
     send(ws, { type: "accounts", accounts: accounts.public() });
+    if (account) send(ws, { type: "reads", reads: reads.of(account.id) }); // before the threads, so none looks new for a moment
     if (previous && previous !== canvas?.id) broadcastPresence(previous); // a second hello moved it
     if (canvas) {
       send(ws, {
@@ -4611,6 +4627,15 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
         .map((c) => ({ id: c.id, name: c.name }));
       send(ws, { type: "person", name, online, entries: personHistory(name, sources), requestId: cleanRequestId(msg.requestId) });
       return;
+    }
+    case "threads.read": {
+      const account = signedIn.get(ws);
+      if (!account) throw new UserError("What you've read is kept with your account: sign in first.");
+      const read = cleanRead(msg.read, (id) => store.get(id));
+      if (!reads.read(account.id, read)) return;
+      const now: ServerMessage = { type: "reads", reads: reads.of(account.id) };
+      for (const [client, { id }] of signedIn) if (id === account.id && client !== ws) send(client, now);
+      return send(ws, { ...now, requestId: to.requestId });
     }
     case "cursor":
       // Shown on read-only (locked) canvases too: it's presence, not a change.

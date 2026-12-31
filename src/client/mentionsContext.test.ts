@@ -5,6 +5,7 @@ const m = {
   assistants: ["anthropic", "gemini"] as const,
   agents: [{ handle: "Cursor", name: "Cursor on my laptop" }],
   people: ["Bo", "Ada Lovelace", "Cleo"],
+  away: ["Clara", "Dan"],
   me: "Ann",
   waiting: {},
   stop: () => {},
@@ -52,9 +53,10 @@ describe("mentionAt", () => {
 });
 
 describe("mentionOptions", () => {
-  it("lists my assistants, then people, matching any word's start", () => {
-    expect(mentionOptions(m, "").map((o) => o.label)).toEqual(["Claude", "Gemini", "Cursor", "Bo", "Ada Lovelace", "Cleo"]);
-    expect(mentionOptions(m, "c").map((o) => o.label)).toEqual(["Claude", "Cursor", "Cleo"]);
+  it("lists my assistants, then people here and those who were, matching any word's start", () => {
+    expect(mentionOptions(m, "").map((o) => o.label)).toEqual(["Claude", "Gemini", "Cursor", "Bo", "Ada Lovelace", "Cleo", "Clara", "Dan"]);
+    expect(mentionOptions(m, "c").map((o) => o.label)).toEqual(["Claude", "Cursor", "Cleo", "Clara"]);
+    expect(mentionOptions(m, "dan")[0]).toMatchObject({ insert: "@Dan ", detail: "Not here now" });
     expect(mentionOptions(m, "cur")[0]).toMatchObject({ insert: "@Cursor ", detail: "Your agent: Cursor on my laptop" });
     expect(mentionOptions(m, "love").map((o) => o.insert)).toEqual(["@Ada Lovelace "]);
   });

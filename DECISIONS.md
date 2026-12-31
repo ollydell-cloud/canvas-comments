@@ -2325,6 +2325,21 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** a shape can have a fade of several colours, or people run out of pictures.
 
+### 191. What's new for someone is worked out from the comments, and only when they read each thread is kept
+
+**Decision:** A dot marks threads with something new for you: answers where you've written, your name after `@`, your assistant's answers, and new threads on your canvases. Which those are is worked out each time from the comments. Only when you last read each thread is kept: with your account if you signed in, otherwise in your browser. A thread is read when you open it.
+
+**Why:**
+- **No list of notifications to keep right.** A comment that's edited, deleted or restored, or a canvas that's gone, needs nothing extra, and no saved comment changes.
+- **Most people only type a name** (decision 2). Keeping theirs on the server would let anyone who types it clear their news.
+- **Opening is on purpose.** Marking what has been on the screen for a moment would clear things before they're noticed.
+- **Every comment** would soon make the dot mean nothing.
+- **It starts from now** for each person, so nobody begins with years of news.
+
+**Cost:** a typed name has it on one device only, and loses it with another name. An agent of your own answers in your name through a token (decision 112), so its answers aren't marked. Nothing reaches someone who doesn't open the app.
+
+**Revisit when:** people want emails or phone notifications, or to follow or mute a thread.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

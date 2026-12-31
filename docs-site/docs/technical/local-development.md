@@ -219,7 +219,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3001` | HTTP port. Railway sets it. `0` takes any free one, which the server prints. |
-| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `checklists/*.json`, `images/*.json`, `uploads/`, `assistants/*.json`, `avatars.json`, `accounts.json`, `tokens.json` and `secrets/api-keys.json` |
+| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `checklists/*.json`, `images/*.json`, `uploads/`, `assistants/*.json`, `avatars.json`, `accounts.json`, `reads.json`, `tokens.json` and `secrets/api-keys.json` |
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |
@@ -293,6 +293,7 @@ For every kind of item it checks what they have in common: who's told of a chang
 | File | What it tests |
 |---|---|
 | `comments.test.ts` | Starting, answering, liking, resolving and deleting a comment, who's typing, and pins as the canvas is zoomed and moved |
+| `news.test.ts` | What's new for someone: answers, names after `@` and resolved threads, until they're read, after a reload, and on another device |
 | `items.test.ts` | Sticky notes, checklists, several items at once, undo and redo with the keys, Layers |
 | `selection.test.ts` | Selecting one item of any kind, or several, and what lets go of them |
 | `clipboard.test.ts` | Copying and pasting every kind, a frame with what's in it, onto another canvas, and what comes from other apps or is dropped as a file |

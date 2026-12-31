@@ -35,6 +35,26 @@ A thread someone else deletes stays too, faded and marked **Deleted**, and the b
 
 Your own changes always show straight away. Under **All**, a thread that's resolved or reopened stays where it is, so nothing waits.
 
+## What's new for you
+
+A **blue dot** marks a thread with something new for you: on its pin, and at its corner in the list. These count:
+
+- **answers** in threads you've written in
+- comments with **your name after @**, such as "@Maya, what do you think?"
+- what your [AI assistant](ai-assistant-widget.md#ask-in-a-comment) answers when you ask it in a comment
+- **new threads** on canvases you made
+
+The dot goes away when you open the thread. While a thread is open, new comments in it count as read. To clear every dot on a canvas at once, select **⋯** next to its name, then **Mark all as read**. It's only there when something is new.
+
+If the thread is where you can't see it, the dot is on what shows it: the **Resolved** or **Open** tab, or the **Comments** button.
+
+- **Only you see your dots.** Nobody is told what you have or haven't read.
+- **Signed in,** it's the same on all your devices. If you only typed a name, it's kept in the browser you're using, and forgotten when you sign out or change your name.
+- **It starts the first time you open a canvas** with this name, so older comments aren't marked.
+- **To name someone,** type **@** in a comment box and choose them from the list. It has the people on the canvas now, then those who have commented there before. Editing a comment to add a name doesn't mark it for them.
+- **Your own agent,** such as Claude Code or Cursor, writes comments in your name, so what it answers isn't marked.
+- There are no emails or phone notifications: look at the canvas to see what's new.
+
 ## Filter: Open, Resolved, All
 
 The tabs at the top of the list show how many threads are in each group:

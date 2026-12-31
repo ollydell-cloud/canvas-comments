@@ -515,6 +515,8 @@ interface EntryActions {
   onCopy: (canvasId: string) => unknown;
   /** Only on the dashboard: **Copy link** (the canvas page has **Share**). */
   onCopyLink?: (canvas: MenuCanvas) => void;
+  /** Only on the canvas's page, while something is new for me: **Mark all as read**. */
+  onMarkRead?: () => void;
 }
 
 /** What the ⋯ menu needs of a canvas: a summary on the dashboard, the canvas itself on its page. */
@@ -830,6 +832,7 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHe
           className={`absolute top-full ${here ? "left-0" : "right-0"} z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg ${pageItems ? "short:grid short:w-max short:grid-cols-2" : ""}`}
         >
           <span className="block">
+            {actions.onMarkRead && item("Mark all as read", actions.onMarkRead)}
             {!here && item("Open in new tab", () => window.open(url, "_blank", "noopener"))}
             {!readOnly && item("Rename…", () => (onRenameHere ? onRenameHere() : setDialog("rename")), false, actions.disabled)}
             {!readOnly && onOptionsHere && item("Background and grid…", onOptionsHere, false, actions.disabled)}
@@ -983,6 +986,8 @@ interface CanvasNameProps {
   canvas: Canvas | null;
   me: string;
   onCopy: (canvasId: string) => unknown;
+  /** Given while something here is new for me. */
+  onMarkRead?: () => void;
   /** Not connected: the controls are shown but disabled. */
   disabled: boolean;
   threadCount: number;
@@ -1000,7 +1005,20 @@ interface CanvasNameProps {
  * rename and background and grid (anyone, unless it's locked), share, and lock or delete (its owner). On a locked
  * canvas it shows "Locked".
  */
-export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock, onOptions, onDelete, onCopy, beforeMenu, pageItems }: CanvasNameProps) {
+export function CanvasName({
+  canvas,
+  me,
+  disabled,
+  threadCount,
+  onRename,
+  onLock,
+  onOptions,
+  onDelete,
+  onCopy,
+  onMarkRead,
+  beforeMenu,
+  pageItems,
+}: CanvasNameProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [options, setOptions] = useState(false);
   const owner = canvas !== null && canvas.createdBy === me;
@@ -1056,7 +1074,7 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
         <CanvasMenu
           canvas={canvas}
           threads={threadCount}
-          actions={{ me, disabled, onRename, onLock, onDelete, onCopy }}
+          actions={{ me, disabled, onRename, onLock, onDelete, onCopy, onMarkRead }}
           onRenameHere={() => setEditing(canvas.name)}
           onOptionsHere={() => setOptions(true)}
           pageItems={pageItems}

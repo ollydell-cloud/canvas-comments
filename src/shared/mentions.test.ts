@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handlesMentioned, isAssistantName, mentionParts, mentionReplyName, mentionReplyOwner, mentionedProviders } from "./mentions.js";
+import { handlesMentioned, isAssistantName, mentionParts, mentionReplyName, mentionReplyOwner, mentionedProviders, peopleMentioned } from "./mentions.js";
 
 describe("mentionedProviders", () => {
   it("finds each assistant's name, in any case", () => {
@@ -80,5 +80,29 @@ describe("handlesMentioned", () => {
     expect(handlesMentioned("@cursor and @Coder-2, please", ["Cursor", "Coder-2", "Other"])).toEqual(["Cursor", "Coder-2"]);
     expect(handlesMentioned("@Cursory look, me@Cursor", ["Cursor"])).toEqual([]);
     expect(handlesMentioned("nothing here", [])).toEqual([]);
+  });
+});
+
+describe("people in a comment", () => {
+  const names = ["Ada", "Ada Lovelace", "Bo (GitHub)", "Åsa", "Claude", "C.J."];
+
+  it("are found by their whole name, in any case, the longest that fits", () => {
+    expect(peopleMentioned("@ada, @ADA LOVELACE and @åsa: look", names)).toEqual(["Ada", "Ada Lovelace", "Åsa"]);
+    expect(peopleMentioned("Thanks @Ada Lovelace!", names)).toEqual(["Ada Lovelace"]);
+    expect(peopleMentioned("@Ada Love is close", names)).toEqual(["Ada"]);
+    expect(peopleMentioned("(@Bo (GitHub)) and @C.J.", names)).toEqual(["Bo (GitHub)", "C.J."]);
+  });
+
+  it("aren't found inside other words, in addresses, or under an assistant's name", () => {
+    expect(peopleMentioned("me@Ada.org, @Adam, Ada, @CxJx and @Claude", names)).toEqual([]);
+    expect(peopleMentioned("@Ada", [])).toEqual([]);
+  });
+
+  it("are marked beside the assistants", () => {
+    expect(mentionParts("@Ada Lovelace, ask @Claude", names)).toEqual([
+      { text: "@Ada Lovelace", mention: "person" },
+      { text: ", ask ", mention: null },
+      { text: "@Claude", mention: "anthropic" },
+    ]);
   });
 });

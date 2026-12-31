@@ -82,6 +82,8 @@ export interface CanvasServer<To> {
   readonly threads: { list(canvasId: string): Thread[]; remove(id: string): Promise<void> };
   /** Deleted comments, kept for undo. */
   readonly trash: { removeCanvas(canvasId: string): Promise<void> };
+  /** What people have read. */
+  readonly reads: { forget(threadIds: readonly string[]): void };
   readonly history: { remove(canvasId: string): Promise<void> };
   readonly thumbnails: {
     save(canvasId: string, type: ThumbnailType, data: Buffer, previous?: ThumbnailType): Promise<void>;
@@ -272,11 +274,13 @@ export async function openCanvas<To>(server: CanvasServer<To>, opened: OpenedCan
 
 /** Deletes everything saved of a canvas, and last the canvas itself, so one that's half deleted can be deleted again. Uploaded files go with the next prune, unless another canvas shows them. */
 async function deleteCanvas(
-  server: Pick<CanvasServer<never>, "canvases" | "items" | "threads" | "trash" | "history" | "thumbnails">,
+  server: Pick<CanvasServer<never>, "canvases" | "items" | "threads" | "trash" | "reads" | "history" | "thumbnails">,
   canvas: Canvas,
 ): Promise<void> {
   const { threads, items } = server;
-  await Promise.all(threads.list(canvas.id).map((t) => threads.remove(t.id)));
+  const threadIds = threads.list(canvas.id).map((t) => t.id);
+  await Promise.all(threadIds.map((id) => threads.remove(id)));
+  server.reads.forget(threadIds);
   if (canvas.thumbnail) await server.thumbnails.remove(canvas.id, canvas.thumbnail.type);
   await server.history.remove(canvas.id);
   await server.trash.removeCanvas(canvas.id);

@@ -53,6 +53,8 @@ import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from
 import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute, widgetPath } from "./route.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
+import { NewDot } from "./NewDot.js";
+import { useNews } from "./useNews.js";
 import { useClipboard } from "./useClipboard.js";
 import { useEraser } from "./useEraser.js";
 import { useHighlighter } from "./useHighlighter.js";
@@ -90,11 +92,11 @@ import { LayersButton, LayersPanel } from "./LayersPanel.js";
 import { withPageNames } from "../shared/pageColours.js";
 import { coloursInFrame, FrameColours } from "./FrameColours.js";
 import { coloursAt, settingFrame, unnamed, usesOf } from "../shared/colours.js";
-import type { NamedColour } from "../shared/protocol.js";
+import { type NamedColour, ROBOT_MARK } from "../shared/protocol.js";
 import type { TreeItem } from "./layerTree.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
 import { useApiKeys } from "./useApiKeys.js";
-import { MentionsContext, useMyAgents, whoIAsk } from "./mentionsContext.js";
+import { MentionsProvider, useMyAgents, whoIAsk } from "./mentionsContext.js";
 import { isAssistantName } from "../shared/mentions.js";
 import { useConfig } from "./config.js";
 import { type AiProvider, type KeyedAi } from "../shared/ai.js";
@@ -184,6 +186,15 @@ export function App() {
 }
 
 const NO_IDS: readonly string[] = [];
+/** Everyone a mention here can mean: who has commented, who's here and me. The same list until that changes. */
+function useNames(threads: readonly Thread[], online: readonly string[], me: string): readonly string[] {
+  const key = useMemo(() => {
+    const authors = threads.flatMap((t) => t.comments.filter((c) => !c.deleted).map((c) => c.author));
+    const all = [...new Set([me, ...online, ...authors])].filter((name) => !isAssistantName(name) && !name.startsWith(`${ROBOT_MARK} `));
+    return JSON.stringify(all.sort());
+  }, [threads, online, me]);
+  return useMemo(() => JSON.parse(key) as string[], [key]);
+}
 const NO_COLOURS: readonly NamedColour[] = [];
 /** A kind's items without the hidden ones: the same list when none is, so nothing is drawn again. */
 function useShown<T extends { id: string }>(items: T[], hidden: ReadonlySet<string>): T[] {
@@ -424,6 +435,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
   const pinnedView = view === "pinned" && wide;
   const popover = pinnedView ? selected : null;
+  const names = useNames(rt.threads, rt.online, author);
+  const { news, markAllRead } = useNews({
+    me: author,
+    signedIn,
+    onServer: rt.reads,
+    threads: rt.threads,
+    owner: rt.canvas?.createdBy ?? null,
+    names,
+    open: popover ?? (showComments ? selected : null),
+    notify: rt.notify,
+  });
   // Other people typing, by thread (useRealtime leaves out my own typing).
   const typing = rt.typing;
   const openCount = rt.threads.filter((t) => !t.resolved).length;
@@ -1151,13 +1173,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       assistants: answering ?? [],
       agents: myAgents,
       people: rt.online.filter((name) => name !== author && !isAssistantName(name)),
+      away: names.filter((name) => name !== author && !rt.online.includes(name)),
       me: author,
       waiting: rt.turnsWaiting,
       stop: (threadId: string) => void sendRequest({ type: "mention.stop", threadId })?.catch(() => {}),
       undoable: rt.undoable,
       undoAnswer: rt.undoAnswer,
     }),
-    [answering, myAgents, rt.online, rt.turnsWaiting, rt.undoable, rt.undoAnswer, author, sendRequest],
+    [answering, myAgents, names, rt.online, rt.turnsWaiting, rt.undoable, rt.undoAnswer, author, sendRequest],
   );
   // Its conversation is the canvas's, not something on it: changes to it go straight to the server, outside undo.
   const { request } = rt;
@@ -1817,6 +1840,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     highlightId: current?.comment.id ?? null,
     notify: rt.notify,
     typing,
+    news,
     focusOnOpen: !playback,
     onResolveAll: changes.resolveThreads,
     removedBy: rt.removedBy,
@@ -1843,6 +1867,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       </Tooltip>
     </span>
   );
+  /** On the buttons that show the comments. */
+  const newDot = news.size > 0 && (
+    <>
+      <NewDot className="-top-1 -right-1" />
+      <span className="sr-only">, with new ones for you</span>
+    </>
+  );
   const commentsButton = !pinnedView && (
     <Tooltip
       side="bottom"
@@ -1851,12 +1882,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     >
       {/* Narrow screens have a button on the canvas instead, within reach of a thumb. */}
       <button
-        className={`${btnSecondary} max-md:hidden`}
+        className={`${btnSecondary} relative max-md:hidden`}
         onClick={() => setShowComments((v) => !v)}
         aria-expanded={showComments}
         aria-controls="comments-panel"
       >
         {showComments ? "Hide comments" : `Comments (${openCount})`}
+        {!showComments && newDot}
       </button>
     </Tooltip>
   );
@@ -1871,7 +1903,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     <AvatarContext value={avatars}>
       <AccountsContext value={rt.accounts}>
         <PersonContext value={setPerson}>
-          <MentionsContext value={mentionables}>
+          <MentionsProvider value={mentionables} names={names}>
             <div className="flex h-dvh flex-col">
               <header className="z-40 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5 compact:py-2">
                 <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 compact:flex-1">
@@ -1893,6 +1925,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     onOptions={changes.setCanvasOptions}
                     onDelete={(id) => rt.deleteCanvas(id) && navigate(DASHBOARD)}
                     onCopy={(id) => openCopy(rt.copyCanvas(id))}
+                    onMarkRead={news.size > 0 ? markAllRead : undefined}
                     beforeMenu={
                       phone && (
                         <span className="flex shrink-0 items-center gap-3 text-[13px] text-muted">
@@ -2205,6 +2238,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         threads={pinned}
                         selectedId={selectedId}
                         typing={typing}
+                        news={news}
                         onSelect={selectPin}
                         draft={draft}
                         onDraftSubmit={createThread}
@@ -2295,6 +2329,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       </svg>
                       Comments <span className="tabular-nums opacity-85">{openCount}</span>
                       <span className="sr-only">open</span>
+                      {newDot}
                     </button>
                   )}
                   {moving && (
@@ -2554,7 +2589,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       <div className="flex items-center gap-1.5 py-2 pr-2 pl-3.5 [&>*]:shrink-0">
                         <h2 className="min-w-0 !shrink truncate text-sm font-semibold">Comments</h2>
                         <span className="ml-auto" />
-                        <FilterTabs threads={rt.threads} filter={filter} onFilter={setFilter} />
+                        <FilterTabs threads={rt.threads} filter={filter} onFilter={setFilter} news={news} />
                         <PlayButton onPlay={steps.length > 0 ? playbackToggle : null} />
                         <Tooltip side="bottom" label={listOpen ? "Roll up the list" : "Show the list"} keys={listOpen ? ["Esc"] : undefined}>
                           <button
@@ -2672,7 +2707,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 }}
               />
             </div>
-          </MentionsContext>
+          </MentionsProvider>
         </PersonContext>
       </AccountsContext>
     </AvatarContext>

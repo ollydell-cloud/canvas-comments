@@ -17,7 +17,7 @@ export interface ImportResult {
 }
 
 const COLLECTION_DIRS = ["threads", "canvases", "trash", ...ITEM_KINDS];
-const STATE_FILES = ["avatars", "accounts", "tokens"];
+const STATE_FILES = ["avatars", "accounts", "tokens", "reads"];
 
 async function names(dir: string, ext: string): Promise<string[]> {
   try {
@@ -39,7 +39,7 @@ async function readJson(file: string): Promise<unknown | undefined> {
 
 /**
  * Copies a data folder into Postgres: every store's JSON files, the whole-file
- * stores (accounts, avatars, tokens), history logs, thumbnails, uploaded image files, and `secrets/` (people's encrypted API
+ * stores (accounts, avatars, tokens, what people have read), history logs, thumbnails, uploaded image files, and `secrets/` (people's encrypted API
  * keys, copied as they are: keep the same KEYS_SECRET). `cache/` is skipped, it downloads again.
  * Safe to run again: rows are replaced by id (a canvas's items of one kind are replaced together). Nothing is deleted from the folder.
  */

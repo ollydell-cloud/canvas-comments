@@ -44,13 +44,40 @@ export function mentionedProviders(body: string): AiProvider[] {
   return [...new Set([...body.matchAll(mentions())].map((found) => NAMES.get(found[1]!.toLowerCase())!))];
 }
 
-/** A comment's text in pieces: plain text, and the mentions in it, for highlighting. */
-export function mentionParts(body: string): { text: string; mention: AiProvider | null }[] {
-  const parts: { text: string; mention: AiProvider | null }[] = [];
+const escaped = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A pattern for each list of names, made once: comments are looked at often. Null for a list without any. */
+const patterns = new WeakMap<readonly string[], RegExp | null>();
+/** People's names after `@`, as whole words in any case: where one name begins another ("Ada", "Ada Lovelace"), the longest that fits. */
+function namesPattern(names: readonly string[]): RegExp | null {
+  let pattern = patterns.get(names);
+  if (pattern === undefined) {
+    const longestFirst = names.filter((n) => n !== "").sort((a, b) => b.length - a.length);
+    pattern = longestFirst.length > 0 ? new RegExp(`(?<![\\p{L}\\p{N}_@.])@(${longestFirst.map(escaped).join("|")})(?![\\p{L}\\p{N}_])`, "giu") : null;
+    patterns.set(names, pattern);
+  }
+  return pattern;
+}
+
+/** Which of these people a comment mentions ("@Ada Lovelace"), each once, as given. Not one with an assistant's name: `@Claude` asks Claude. */
+export function peopleMentioned(body: string, names: readonly string[]): string[] {
+  const pattern = body.includes("@") ? namesPattern(names) : null;
+  if (!pattern) return [];
+  const found = new Set([...body.matchAll(pattern)].map((m) => m[1]!.toLowerCase()));
+  return names.filter((n) => found.has(n.toLowerCase()) && !NAMES.has(n.toLowerCase()));
+}
+
+/** A comment's text in pieces: plain text, and the mentions in it, of assistants and of the people in `names`, for highlighting. */
+export function mentionParts(body: string, names: readonly string[] = []): { text: string; mention: AiProvider | "person" | null }[] {
+  const parts: { text: string; mention: AiProvider | "person" | null }[] = [];
+  const people = body.includes("@") ? namesPattern(names) : null;
+  // A person whose name goes on after an assistant's ("Claude Monet") is meant by the longer one.
+  const all = [...(people ? body.matchAll(people) : []), ...body.matchAll(mentions())].sort((a, b) => a.index - b.index || b[0].length - a[0].length);
   let at = 0;
-  for (const found of body.matchAll(mentions())) {
+  for (const found of all) {
+    if (found.index < at) continue;
     if (found.index > at) parts.push({ text: body.slice(at, found.index), mention: null });
-    parts.push({ text: found[0], mention: NAMES.get(found[1]!.toLowerCase())! });
+    parts.push({ text: found[0], mention: NAMES.get(found[1]!.toLowerCase()) ?? "person" });
     at = found.index + found[0].length;
   }
   if (at < body.length) parts.push({ text: body.slice(at), mention: null });
@@ -62,8 +89,5 @@ export function mentionParts(body: string): { text: string; mention: AiProvider 
  * as "@Cursor", in any case, as a whole word: each one once, as given.
  */
 export function handlesMentioned(body: string, handles: readonly string[]): string[] {
-  return handles.filter((h) => {
-    const escaped = h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?<![\\p{L}\\p{N}_@.])@${escaped}(?![\\p{L}\\p{N}_])`, "iu").test(body);
-  });
+  return handles.filter((h) => new RegExp(`(?<![\\p{L}\\p{N}_@.])@${escaped(h)}(?![\\p{L}\\p{N}_])`, "iu").test(body));
 }
