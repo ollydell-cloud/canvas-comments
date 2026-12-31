@@ -20,7 +20,7 @@ import {
  */
 export const CANVAS_FILE_FORMAT = "canvas-comments-canvas";
 /** Goes up when a file written now couldn't be read by the app as it was before, as with a new field. Older ones keep opening: see readCanvasFile(). */
-export const CANVAS_FILE_VERSION = 5; // 2: named colours; 3: a frame's own values for them; 4: see-through fills; 5: holes in freeform shapes, and frames without a background. A file has the lowest that says what's in it
+export const CANVAS_FILE_VERSION = 6; // 2: named colours; 3: a frame's own values for them; 4: see-through fills; 5: holes in freeform shapes, and frames without a background; 6: frames that resize what's in them. A file has the lowest that says what's in it
 export const CANVAS_FILE_ENDING = ".canvas.json";
 
 export type FileKind = AddedItem["kind"];
@@ -46,7 +46,7 @@ export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
   checklist: ["x", "y", "w", "title", "tasks"],
   diagram: ["x", "y", "w", "h", "source"],
   shape:
-    "type x y w h rotation text fill fillOpacity fillName stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves starts closed layout ownSizes ownColours component copyOf parts".split(
+    "type x y w h rotation text fill fillOpacity fillName stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves starts closed layout scales ownSizes ownColours component copyOf parts".split(
       " ",
     ),
   image: ["x", "y", "w", "h", "file", "name"],
@@ -62,6 +62,7 @@ const LEFT_OUT = new Set([
   "starts",
   "closed",
   "layout",
+  "scales",
   "ownSizes",
   "ownColours",
   "component",
@@ -81,6 +82,7 @@ export const fileOf = ({ kind, item }: AddedItem): string | null => (kind === "i
 /** The lowest version that has all that's in a file. */
 function versionOf(items: readonly FileItem[], colours: readonly unknown[]): number {
   const has = (key: string) => items.some((i) => key in i);
+  if (has("scales")) return 6;
   if (has("starts") || items.some((i) => i.fillOpacity === 0)) return 5;
   if (has("fillOpacity")) return 4;
   if (has("ownColours")) return 3;

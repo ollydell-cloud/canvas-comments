@@ -1,0 +1,47 @@
+{
+  "format": "canvas-comments-canvas",
+  "version": 6,
+  "name": "Shop, resized as one",
+  "canvas": {
+    "template": "blank",
+    "background": "default",
+    "wallpaper": null,
+    "grid": "dots",
+    "snap": true,
+    "colours": [{ "id": "brand", "name": "Brand", "value": "#c2410c" }]
+  },
+  "items": [
+    { "id": "shop", "kind": "shape", "type": "frame", "x": 0, "y": 0, "w": 300, "h": 200, "text": "Shop", "scales": true },
+    { "id": "calm", "kind": "shape", "type": "frame", "x": 400, "y": 0, "w": 300, "h": 200, "text": "Shop, calm", "ownColours": { "brand": "#475569" } },
+    { "id": "buy", "kind": "shape", "type": "rect", "x": 20, "y": 20, "w": 140, "h": 44, "text": "Buy", "fill": "#c2410c", "fillName": "brand" },
+    {
+      "id": "buy-calm",
+      "kind": "shape",
+      "type": "rect",
+      "x": 420,
+      "y": 20,
+      "w": 140,
+      "h": 44,
+      "text": "Buy",
+      "fill": "#475569",
+      "fillOpacity": 0.4,
+      "fillName": "brand"
+    },
+    {
+      "id": "ring",
+      "kind": "shape",
+      "type": "path",
+      "x": 200,
+      "y": 100,
+      "w": 60,
+      "h": 60,
+      "text": "Ring",
+      "fill": "#c2410c",
+      "points": [0, 0, 60, 0, 60, 60, 0, 60, 20, 20, 20, 40, 40, 40, 40, 20],
+      "curves": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -5, 5, -5, -5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "starts": [4],
+      "closed": true
+    }
+  ],
+  "files": {}
+}

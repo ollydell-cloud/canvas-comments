@@ -93,6 +93,7 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
 - **Edit frame** (the sliders): any other colour for its fill, how **See-through** that is, an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas. At 100% see-through there's no line either, only what's in the frame and its name.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
+- **Resize what's in it too:** turn this on in **Edit frame** to resize the frame and everything in it as one, by its corners: shapes, words, lines, pictures and rows. Notes, checklists, highlighter lines and linked copies keep their size and go along. It stops where something can't get smaller, such as words at size 8. If something in the frame is [locked](layers.md#lock), nothing changes until you unlock it.
 - **Download** (the arrow in the bar): saves the frame and what's in it as a picture or a web page, below.
 - **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**). [Locked](layers.md#lock) items stay.
 
@@ -262,7 +263,7 @@ A logo or an icon [added from an SVG file](#logos-and-icons-from-svg-files) can 
 An **SVG** file, as logos and icons mostly are, becomes shapes you can change: their colours, their points, their places. Add it like [a picture](pictures.md#add-a-picture): choose it with **Image**, or drop it on the canvas. You can also paste an SVG's code, as **Copy SVG** gives it on many icon sites and in design apps.
 
 - **One part** is one shape, which you can resize like any other.
-- **Several parts** come in a frame with the file's name and nothing behind it. Drag its name to move them all. Resizing the frame doesn't resize what's in it.
+- **Several parts** come in a frame with the file's name and nothing behind it. Drag its name to move them all, and a corner to resize them all.
 - **It's as large as the file says,** at most 480 units. A file that doesn't say becomes at least 100.
 - **Lines** always have round ends and corners here, so square ones look a little different.
 

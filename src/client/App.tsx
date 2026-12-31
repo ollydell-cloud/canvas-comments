@@ -73,7 +73,7 @@ import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagram
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
 import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
 import { imageUrl, ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
-import { type ShapePreview, ShapesLayer, isFrameItem, shapeBox, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
+import { type ScaleFrame, type ShapePreview, ShapesLayer, isFrameItem, shapeBox, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
 import { allIn, foundIn, type ShapeFields } from "./undo.js";
 import { initialSize } from "../shared/pictures.js";
 import { useFileWork } from "./CanvasFiles.js";
@@ -81,6 +81,7 @@ import { newPage, PAGE_WIDTHS, type PageFrom } from "./webPage.js";
 import { WebPageDialog } from "./WebPageDialog.js";
 import { imageName, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { isSvgFile, readDrawing } from "./svgReader.js";
+import { scaledFrame, scaleLimits } from "../shared/scaleFrame.js";
 import { AssistantPanel } from "./AssistantPanel.js";
 import { dataUrl, frameFileName, saveFile } from "./canvas/frameImage.js";
 import { LayersButton, LayersPanel } from "./LayersPanel.js";
@@ -945,7 +946,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- Shapes and text ----------
-  const { createShape, updateShape, deleteShape, updateItems, deleteItems } = changes;
+  const { createShape, updateShape, deleteShape, updateItems, deleteItems, scaleFrame: sendScaled } = changes;
   /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
   const framed = useMemo((): LaidItem[] => {
     const shapes = new Map(live.shapes.map((s) => [s.id, s]));
@@ -1014,6 +1015,29 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     },
     [stored, shiftItems],
   );
+  const { now } = live;
+  /** A frame that resizes what's in it, by a corner. */
+  const scaleFrame = useCallback<ScaleFrame>(
+    (id) => {
+      const all = allIn(now());
+      const found = all.get(id);
+      if (found?.kind !== "shape") return null;
+      const frame = found.item;
+      const inside = (contents.get(id) ?? NO_IDS).flatMap((i) => all.get(i) ?? []);
+      return {
+        limits: scaleLimits(frame, inside, links.parts),
+        at(by, x, y) {
+          const items = scaledFrame(frame, inside, links.parts, by, x, y);
+          const moves = items.flatMap((i) =>
+            i.w === undefined ? [[i.id, { dx: i.x - all.get(i.id)!.item.x, dy: i.y - all.get(i.id)!.item.y }] as const] : [],
+          );
+          return { items, moves: new Map(moves) };
+        },
+        send: (items) => sendScaled(id, items),
+      };
+    },
+    [now, contents, links, sendScaled],
+  );
   /** A picture or page of a frame is being made. */
   const [downloadingFrame, setDownloadingFrame] = useState(false);
   /** A frame as a web page, its pictures in it. */
@@ -1059,7 +1083,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedShape?.type === "frame" ? leftOut(noteItems.filter((i) => contents.get(selectedShape.id)?.includes(i.id)).map((i) => i.kind)) : null;
   /** The freeform shape whose points are being changed, and the point picked, by its place in the list. */
   const [pointEdit, setPointEdit] = useState<PointEdit | null>(null);
-  const { now } = live;
   const editShape = useCallback(
     (id: string | null) => {
       if (id && notesReadOnly) return;
@@ -2009,6 +2032,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             pointsId={reshaping?.id ?? null}
                             contents={contents}
                             onMoveFrame={moveFrame}
+                            onScaleFrame={scaleFrame}
                             parts={links.parts}
                             widths={links.widths}
                             onEdit={editShape}

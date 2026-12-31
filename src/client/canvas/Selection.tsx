@@ -19,6 +19,28 @@ export function shiftElements(elements: readonly HTMLElement[], by: { dx: number
   for (const el of elements) el.style.translate = by ? `${by.dx}px ${by.dy}px` : "";
 }
 
+/** Elements that are shown larger or smaller with the frame they're in, each with its item's id and where its transform turns about. */
+export type ScalingElement = { el: HTMLElement; id: string; x: number; y: number };
+export const scalingElements = (ids: readonly string[]): ScalingElement[] =>
+  elementsOf(ids).map((el) => {
+    const [x, y] = getComputedStyle(el).transformOrigin.split(" ").map(parseFloat) as [number, number];
+    return { el, id: idOf(el)!, x, y };
+  });
+/**
+ * Shows elements as they will be: those in `moves` go that far, and the rest are `by` times as large, about the canvas's
+ * point that doesn't move. On top of their own transform; back with null.
+ */
+export function scaleElements(
+  elements: readonly ScalingElement[],
+  to: { by: number; x: number; y: number; moves: ReadonlyMap<string, { dx: number; dy: number }> } | null,
+) {
+  for (const { el, id, x, y } of elements) {
+    const move = to?.moves.get(id);
+    el.style.scale = to && !move ? `${to.by}` : "";
+    el.style.translate = !to ? "" : move ? `${move.dx}px ${move.dy}px` : `${(to.x - x) * (1 - to.by)}px ${(to.y - y) * (1 - to.by)}px`;
+  }
+}
+
 /** A drag in a press: where it started in the world, whether it has moved, and the elements it moves. */
 interface Drag {
   pointerId: number;

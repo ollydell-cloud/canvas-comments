@@ -48,6 +48,7 @@ sidebar_label: Project structure
 │   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), componentsOn() (what's in each), withLinks(), trespasses(), relinked()
 │   │   ├── canvasFile.ts      A canvas as a file: its format and version, FILE_FIELDS (what's kept of each kind), and writing it as text
 │   │   ├── components.test.ts Tests for them, with random changes and undos
+│   │   ├── scaleFrame.ts      A frame resized with what's in it: scaledFrame(), scaleLimits(); scaleFrame.test.ts beside it
 │   │   ├── frames.ts          What's in a frame, and what moves with it: framesOf(), frameContents(), carried()
 │   │   ├── frames.test.ts     Tests for it
 │   │   ├── gltf.ts            Checks on binary glTF files (glbProblem()), before a 3D model is uploaded and before it's kept

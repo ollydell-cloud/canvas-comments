@@ -1,4 +1,4 @@
-import { LIMITS, type ClientMessage, type ItemPlacementChange, type NewItemMessage } from "../shared/protocol.js";
+import { LIMITS, type ClientMessage, type ItemPlacementChange, type NewItemMessage, type ScaledItem } from "../shared/protocol.js";
 import { UserError } from "./threads.js";
 
 /**
@@ -36,6 +36,22 @@ export function cleanPlacementChanges(value: unknown): ItemPlacementChange[] {
     if ((x === undefined) !== (y === undefined)) throw new UserError("Give an item's x and y together.");
     if (x === undefined && z === undefined) throw new UserError("Give each item an x and y, a z, or both.");
     byId.set(id, { id, ...(x !== undefined && { x: x as number, y: y as number }), ...(z !== undefined && { z: z as number }) });
+  }
+  return [...byId.values()];
+}
+
+const MEASURES = ["w", "h", "strokeWidth", "radius", "fontSize", "layout"] as const;
+
+/** The items of frame.scale: each once, with a place, and any of the measures (their values are checked by each kind's own rules). The frame and what's in it: at most LIMITS.batchMax + 1. */
+export function cleanScaledItems(value: unknown): ScaledItem[] {
+  if (!Array.isArray(value) || value.length === 0) throw new UserError("Choose at least one item.");
+  if (value.length > LIMITS.batchMax + 1) throw new UserError(`A frame with more than ${LIMITS.batchMax} items in it can't be resized with them.`);
+  const byId = new Map<string, ScaledItem>();
+  for (const entry of value as (Record<string, unknown> | null)[]) {
+    if (typeof entry !== "object" || entry === null || !isId(entry.id)) throw new UserError("Each item needs an id.");
+    if (entry.x === undefined || entry.y === undefined) throw new UserError("Give each item an x and y.");
+    const measures = MEASURES.flatMap((key) => (entry[key] === undefined ? [] : [[key, entry[key]]]));
+    byId.set(entry.id, { id: entry.id, x: entry.x, y: entry.y, ...Object.fromEntries(measures) } as ScaledItem);
   }
   return [...byId.values()];
 }

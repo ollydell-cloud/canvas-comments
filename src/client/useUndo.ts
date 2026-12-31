@@ -15,6 +15,7 @@ import {
   type Thread,
   type Video,
   type CanvasImage,
+  type ScaledItem,
   type Shape,
   type ShapeType,
   type Widget,
@@ -95,6 +96,7 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "items.update",
   "items.flags",
   "frame.layout",
+  "frame.scale",
   "component.make",
   "component.copy",
   "component.detach",
@@ -181,6 +183,8 @@ export interface Undo {
   /** Moves or re-layers several items of any kinds at once: one undo step. */
   updateItems: (items: ItemPlacementChange[]) => Promise<Answer> | null;
   /** Gives a frame a layout, or none; `inside`: what's in it, put back where it was when this is undone. */
+  /** Resizes a frame with what's in it (scaledFrame()). */
+  scaleFrame: (shapeId: string, items: ScaledItem[]) => Promise<unknown> | null;
   setLayout: (shapeId: string, layout: FrameLayout | null, inside: readonly string[]) => void;
   /** Hides, shows, locks or unlocks items (the layers panel): one step, or one per LIMITS.batchMax. */
   setFlags: (items: ItemFlagChange[]) => void;
@@ -468,6 +472,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     },
     [change, state],
   );
+  const scaleFrame = useCallback((shapeId: string, items: ScaledItem[]) => change({ type: "frame.scale", shapeId, items }), [change]);
   const setFlags = useCallback(
     (items: ItemFlagChange[]) => {
       for (let i = 0; i < items.length; i += LIMITS.batchMax) change({ type: "items.flags", items: items.slice(i, i + LIMITS.batchMax) })?.catch(() => {});
@@ -583,6 +588,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     updateItems,
     setFlags,
     setLayout,
+    scaleFrame,
     makeComponent,
     addLinkedCopies,
     detachCopy,

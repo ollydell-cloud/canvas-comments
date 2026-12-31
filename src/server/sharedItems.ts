@@ -106,9 +106,9 @@ export class SharedItems<S extends StoredItem, To> {
 
   /**
    * Applies an update by the kind's rules. False if nothing changed: then only the one who asked is told.
-   * `unsaid`: a change that follows from another in the same update, so it has no line of its own in the history.
+   * `unsaid`: changes that follow from another in the same update, so they have no line of their own in the history.
    */
-  async update(item: S, fields: ItemUpdate, author: string, to?: To, unsaid?: string): Promise<boolean> {
+  async update(item: S, fields: ItemUpdate, author: string, to?: To, unsaid: readonly string[] = []): Promise<boolean> {
     const before = { ...item };
     const after = this.around(item.canvasId);
     const changes = this.rules.update(item, fields, author);
@@ -124,10 +124,15 @@ export class SharedItems<S extends StoredItem, To> {
     if (dx !== 0 || dy !== 0) await this.outlet.movePinned(item.canvasId, item.id, dx, dy);
     for (const c of changes) {
       const { change, to: said } = typeof c === "string" ? { change: c, to: undefined } : c;
-      const type = change === unsaid ? null : this.rules.history[change];
+      const type = unsaid.includes(change) ? null : this.rules.history[change];
       if (type && !(await this.folded(item, type, author))) await this.record(item, type, author, item.updatedAt, said);
     }
     return true;
+  }
+
+  /** Throws what update() would, and changes nothing. */
+  check(item: S, fields: ItemUpdate, author: string): void {
+    this.rules.update({ ...item }, fields, author);
   }
 
   /** Applies an assistant's change, given in its tools' fields. */

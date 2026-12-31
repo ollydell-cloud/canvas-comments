@@ -1077,6 +1077,8 @@ export interface Shape {
   starts: number[] | null;
   /** Whether a path goes back to its first point, and so has an inside, for its fill. False for other types. */
   closed: boolean;
+  /** Whether resizing a frame by hand resizes what's in it too, as a drawing (shared/scaleFrame.ts). False for other types. */
+  scales: boolean;
   /** A frame that's a component: its linked copies follow it (shared/components.ts). Set by the server. False for other types. */
   component: boolean;
   /** A linked copy's component, by its id, though that may be deleted; null for others. Set by the server. */
@@ -1637,6 +1639,19 @@ export interface ItemPlacementChange {
   z?: number;
 }
 
+/** One item in frame.scale: where it goes, and the measures of its own that change with its size (all but x and y only for what has them). */
+export interface ScaledItem {
+  id: string;
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  strokeWidth?: number;
+  radius?: number;
+  fontSize?: number;
+  layout?: FrameLayout;
+}
+
 /** Whether one item is hidden or locked, in items.flags: either or both. */
 export interface ItemFlagChange {
   id: string;
@@ -1901,6 +1916,12 @@ export type ClientMessage =
    * frame) are for undo: they're put back first, then a layout given arranges them. Answered with shape.upsert.
    */
   | { type: "frame.layout"; shapeId: string; layout: FrameLayout | null; w?: number; h?: number; items?: ItemPlacementChange[]; requestId?: string }
+  /**
+   * Resizes a frame together with what's in it: `items` has each one's new place and measures (scaledFrame() in
+   * shared/scaleFrame.ts), the frame's own too. All or none. Those that aren't in the frame any more are left alone.
+   * Answered with the frame's shape.upsert.
+   */
+  | { type: "frame.scale"; shapeId: string; items: ScaledItem[]; requestId?: string }
   /** Makes a frame a component, for linked copies that follow it. Answered with shape.upsert, as unmake, detach and attach are. */
   | { type: "component.make"; shapeId: string; requestId?: string }
   /** Makes a component an ordinary frame again (undo). Its copies stop following, until it's made one again. */
