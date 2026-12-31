@@ -2279,9 +2279,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **A style sheet, not a wrapper round the items.** Each item is an element of its own in one stack, with its kind's own code for dragging. A `clip-path` on each leaves all that alone, and the browser leaves out the clicks.
 - **Inside the outline,** as `overflow: hidden` does, so the HTML is the same.
 
-**Cost:** something whose middle is outside the frame isn't in it, and isn't cut off. Where frames in frames have round corners that don't meet, a corner can be a little too square. Adding a web page doesn't set it yet: what the page cut off shows whole, as before.
+**Cost:** something whose middle is outside the frame isn't in it, and isn't cut off. Where frames in frames have round corners that don't meet, a corner can be a little too square. Adding a web page didn't set it at first (188 does).
 
-**Revisit when:** people want new frames to do this from the start, or web pages with cropped pictures come out wrong.
+**Revisit when:** people want new frames to do this from the start, or a frame should hold what only touches it.
+
+### 188. What a web page cuts off is cut by its card's frame, or else in the picture
+
+**Decision:** When a web page is added, a card that cuts off its content becomes a frame that does (187). A picture with round corners, or in a box that nobody sees, is cut itself before it's uploaded, with see-through corners.
+
+**Why:**
+- **A round photo should be one thing to drag.** In a frame that nobody sees, the photo covers all of the frame, so a drag moves the photo out of it.
+- **A card is seen,** so there the frame's setting is better: change its corners, and the photo follows.
+- **Labels over a corner** would be taken for the card's own, as what's in a frame goes by place (146), and lose a part. Then the pictures are cut instead.
+- **Checked by pictures:** a page with crops of each kind is compared with what it becomes, in a test. Three of this project's own pages came out the same as before or a little closer.
+
+**Cost:** what's cut away of a picture is gone from the canvas; the page still has it. A coloured band across the top of a card with a label over its corner keeps square corners.
+
+**Revisit when:** people want to move a photo within its crop.
 
 ## Not done yet
 

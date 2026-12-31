@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { App, isLive, shows } from "./browserkit.js";
+import { App, type Colour, coloursAt, isLive, shows } from "./browserkit.js";
 
 const app = App.forTests();
 
@@ -199,4 +199,63 @@ it("a page's see-through colours stay see-through, with their names", async () =
     ["frame", "#c2410c", 0.3, "Accent"],
   ]);
   expect(items.filter((i) => i.type === "frame").map((i) => i.fill)).toContain("#e1a086");
+});
+
+/** Pictures cut in all the ways pages do it: by their own corners, their box, a card, an outline, and as a background; a label over a corner. */
+const CROPS = (photo: string) => `<!doctype html><title>Crops</title><style>html,body{height:100%}
+body{margin:0;overflow-x:hidden;background:#fff}div,img{position:absolute;box-sizing:border-box}
+.cut{overflow:hidden}.main{width:800px;height:1200px}</style><div class="main">
+<img src="${photo}" style="left:20px;top:20px;width:120px;height:120px;border-radius:50%;object-fit:cover">
+<div class="cut" style="left:160px;top:20px;width:120px;height:120px;border-radius:50%"><img src="${photo}" style="left:-120px;top:-20px;width:300px;height:200px"></div>
+<div class="cut" style="left:300px;top:20px;width:200px;height:120px;border-radius:30px;background:#ff0"><img src="${photo}" style="left:0;top:0;width:200px;height:70px"></div>
+<div class="cut" style="left:520px;top:20px;width:200px;height:120px;border-radius:30px;border:6px solid #00f"><img src="${photo}" style="left:0;top:0;width:240px;height:200px"></div>
+<div style="left:20px;top:180px;width:300px;height:120px"><div class="cut" style="left:0;top:0;width:300px;height:120px;border-radius:30px;background:#ff0"><img src="${photo}" style="left:0;top:0;width:300px;height:70px"></div><div style="right:-10px;top:-10px;width:60px;height:30px;background:#0ff"></div></div>
+<div style="left:360px;top:180px;width:300px;height:120px;background:url(${photo}) center/cover;border-radius:60px"></div>
+<div style="left:20px;top:1100px;width:60px;height:60px;background:#0ff"></div></div>`;
+
+it("pictures that a page cuts look the same when it's added", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const page = await app.open("Ada", `/c/${canvasId}`, { viewport: { width: 1300, height: 900 } });
+  await isLive(page);
+  const photo = await page.evaluate<string>(`(() => { const c = document.createElement("canvas"); c.width = 300; c.height = 200; const g = c.getContext("2d");
+    g.fillStyle = "#f00"; g.fillRect(0, 0, 150, 200); g.fillStyle = "#0a0"; g.fillRect(150, 0, 150, 200); return c.toDataURL("image/jpeg", 1); })()`);
+  const places = Array.from({ length: 47 }, (_, i) => 5.5 + i * 16).flatMap((x) => Array.from({ length: 20 }, (_, j) => ({ x, y: 2.5 + j * 16 })));
+  const plain = await page.context().newPage();
+  await plain.setViewportSize({ width: 1300, height: 900 });
+  await plain.setContent(CROPS(photo));
+  const page1 = await coloursAt(plain, places);
+  await plain.close();
+
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Add a web page…" }).click();
+  await page.getByLabel("Or paste its HTML").fill(CROPS(photo));
+  await page.getByRole("button", { name: "Add page" }).click();
+  await expect.poll(() => page.locator("[data-image] img").count()).toBe(6);
+  await expect.poll(() => page.evaluate("[...document.querySelectorAll('[data-image] img')].every((i) => i.complete && i.naturalWidth > 0)")).toBe(true);
+  const { items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as {
+    items: { type?: string; clips?: boolean; h: number }[];
+  };
+  // Two of the three cards cut it off themselves: over the third is a label.
+  expect(items.filter((i) => i.clips)).toHaveLength(2);
+  expect(items[0]!.h).toBe(1200);
+  // As large as on the page.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^Zoom \d+%/ }).click();
+  const frame = page.getByRole("img", { name: "Frame: Crops" });
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(1280);
+  // Its top left in view.
+  const view = (await page.getByLabel("Canvas", { exact: true }).boundingBox())!;
+  const at = (await frame.boundingBox())!;
+  await page.mouse.move(view.x + 400, view.y + 400);
+  await page.mouse.wheel(at.x - view.x - 100, at.y - view.y - 60);
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.y - view.y)).toBe(60);
+  const { x, y } = (await frame.boundingBox())!;
+  const canvas = await coloursAt(
+    page,
+    places.map((p) => ({ x: x + p.x, y: y + p.y })),
+  );
+  const far = (a: Colour, b: Colour) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!))) > 60;
+  const off = places.filter((_, i) => far(page1[i]!, canvas[i]!));
+  // One on an edge may be either.
+  expect(off.length, off.map((p) => `${p.x},${p.y}`).join(" ")).toBeLessThan(3);
 });

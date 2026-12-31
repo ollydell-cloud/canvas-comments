@@ -1,5 +1,5 @@
 import type { PageColour } from "../shared/pageColours.js";
-import { type PageItem, pageItems } from "../shared/pageItems.js";
+import { type PageItem, pageItems, type PictureCut } from "../shared/pageItems.js";
 import { IMAGE_FILE, LIMITS, type NewItemMessage } from "../shared/protocol.js";
 import { answerOf } from "./canvasFile.js";
 import { prepareImage, uploadImage } from "./imageUpload.js";
@@ -45,14 +45,16 @@ export async function newPage({ code, address }: PageFrom, width: number, onPart
   if (page.h > LIMITS.shapeSizeMax) throw new Error("That page is too long. Try a part of it.");
   onPart(0.1);
 
-  const used = [...new Set(items.flatMap((i) => (i.kind === "picture" ? [i.picture] : [])))];
+  // Each picture once, however often it's shown the same.
+  const pictures = new Map(items.flatMap((i) => (i.kind === "picture" ? [[keyOf(i), i] as const] : [])));
+  const used = [...pictures.keys()];
   if (used.length > LIMITS.imagesMax) throw new Error(`That page has ${used.length} pictures, and a canvas holds at most ${LIMITS.imagesMax}.`);
-  const files = new Map<number, string>();
+  const files = new Map<string, Kept>();
   const waiting = [...used];
   let done = 0;
   const next = async (): Promise<void> => {
     for (let i = waiting.shift(); i !== undefined; i = waiting.shift()) {
-      const file = await keep(sources[i]!).catch(() => null); // one that fails isn't worth losing the page for
+      const file = await keep(sources[pictures.get(i)!.picture]!, pictures.get(i)!).catch(() => null); // one that fails isn't worth losing the page for
       if (file) files.set(i, file);
       onPart(0.1 + (0.9 * ++done) / used.length);
     }
@@ -69,30 +71,45 @@ export async function newPage({ code, address }: PageFrom, width: number, onPart
   };
 }
 
-function message(item: PageItem, dx: number, dy: number, files: ReadonlyMap<number, string>): NewItemMessage {
+type PagePictureItem = Extract<PageItem, { kind: "picture" }>;
+/** A picture's file on the server, and whether it's cut as the page cuts it: a drawing can't be. */
+interface Kept {
+  file: string;
+  isCut: boolean;
+}
+/** The same for two that are the same picture, cut alike. */
+const keyOf = ({ picture, cut, x, y, w, h }: PagePictureItem) =>
+  JSON.stringify([picture, cut && [cut.whole.x - x, cut.whole.y - y, cut.whole.w, cut.whole.h, w, h, ...cut.corners].map(Math.round)]);
+
+function message(item: PageItem, dx: number, dy: number, files: ReadonlyMap<string, Kept>): NewItemMessage {
   const place = { x: item.x + dx, y: item.y + dy, w: item.w, h: item.h };
   if (item.kind === "shape") {
     const { type, ...fields } = item.fields;
     return { ...fields, type: "shape.create", shapeType: type, ...place };
   }
-  const file = files.get(item.picture);
-  if (!file) return { type: "shape.create", shapeType: "rect", ...place, fill: MISSING, stroke: null };
-  return { type: "image.create", ...place, file, name: item.name.slice(0, LIMITS.imageNameMax) };
+  const kept = files.get(keyOf(item));
+  if (!kept) return { type: "shape.create", shapeType: "rect", ...place, fill: MISSING, stroke: null };
+  if (item.cut && !kept.isCut) Object.assign(place, item.cut.whole, { x: item.cut.whole.x + dx, y: item.cut.whole.y + dy });
+  return { type: "image.create", ...place, file: kept.file, name: item.name.slice(0, LIMITS.imageNameMax) };
 }
 
-/** Has the server keep a picture, and answers its file. */
-async function keep(source: PageSource): Promise<string> {
-  if ("svg" in source) return send(new Blob([source.svg], { type: "image/svg+xml" }));
+/** Has the server keep a picture, cut to what shows of it. */
+async function keep(source: PageSource, { x, y, w, h, cut }: PagePictureItem): Promise<Kept> {
+  if ("svg" in source) return { file: await send(new Blob([source.svg], { type: "image/svg+xml" })), isCut: false };
   const { url, crop } = source;
-  if (url.startsWith("data:")) return send(await cropped(await (await fetch(url)).blob(), crop));
+  const part = cut && { ...cut, x: x - cut.whole.x, y: y - cut.whole.y, w, h };
+  if (url.startsWith("data:")) {
+    const { blob, isCut } = await cropped(await (await fetch(url)).blob(), crop, part);
+    return { file: await send(blob), isCut };
+  }
   // One of this app's own, as in a page an assistant was given.
   const own = new URL(url);
   const known = own.origin === location.origin ? /^\/api\/images\/([^/]+)$/.exec(own.pathname)?.[1] : undefined;
   const file = known && IMAGE_FILE.test(known) ? known : await fetched(url);
-  if (!crop) return file;
-  const blob = await (await fetch(`/api/images/${file}`)).blob();
-  const cut = await cropped(blob, crop);
-  return cut === blob ? file : send(cut);
+  if (!crop && !part) return { file, isCut: false };
+  const whole = await (await fetch(`/api/images/${file}`)).blob();
+  const { blob, isCut } = await cropped(whole, crop, part);
+  return { file: blob === whole ? file : await send(blob), isCut };
 }
 
 const send = async (blob: Blob) => uploadImage((await prepareImage(blob)).blob, "canvas-file");
@@ -112,15 +129,48 @@ async function fetched(url: string): Promise<string> {
   return file;
 }
 
-/** The middle of a picture, in the shape of the box it fills. The picture itself if that's its shape already. */
-async function cropped(blob: Blob, crop: { w: number; h: number } | undefined): Promise<Blob> {
-  if (!crop || crop.w < 1 || crop.h < 1) return blob;
+/**
+ * What shows of a picture: its middle, in the shape of the box it fills (`crop`), and of that only a part, with round corners
+ * (`part`, its place in the box the picture is in). The picture itself if that's all of it.
+ */
+async function cropped(
+  blob: Blob,
+  crop: { w: number; h: number } | undefined,
+  part: (PictureCut & { x: number; y: number; w: number; h: number }) | undefined,
+): Promise<{ blob: Blob; isCut: boolean }> {
+  const fills = crop && crop.w >= 1 && crop.h >= 1 ? crop : undefined;
+  if (!fills && !part) return { blob, isCut: false };
   const img = await createImageBitmap(blob).catch(() => null); // not a drawing (SVG), which is shown whole
-  if (!img) return blob;
-  const scale = Math.min(img.width / crop.w, img.height / crop.h);
-  const [w, h] = [Math.max(1, Math.round(crop.w * scale)), Math.max(1, Math.round(crop.h * scale))];
-  if (Math.abs(w - img.width) <= 1 && Math.abs(h - img.height) <= 1) return blob;
-  const canvas = new OffscreenCanvas(w, h);
-  canvas.getContext("2d")!.drawImage(img, (img.width - w) / 2, (img.height - h) / 2, w, h, 0, 0, w, h);
-  return canvas.convertToBlob({ type: blob.type === "image/jpeg" ? "image/jpeg" : "image/webp", quality: 0.9 });
+  if (!img) return { blob, isCut: false };
+  const scale = fills ? Math.min(img.width / fills.w, img.height / fills.h) : 1;
+  let [w, h] = fills ? [fills.w * scale, fills.h * scale] : [img.width, img.height];
+  let [x, y] = [(img.width - w) / 2, (img.height - h) / 2];
+  if (!part) {
+    [w, h] = [Math.max(1, Math.round(w)), Math.max(1, Math.round(h))];
+    if (Math.abs(w - img.width) <= 1 && Math.abs(h - img.height) <= 1) return { blob, isCut: false };
+  }
+  // Pixels to a unit of the page.
+  const [across, down] = part ? [w / part.whole.w, h / part.whole.h] : [1, 1];
+  if (part) [x, y, w, h] = [x + part.x * across, y + part.y * down, part.w * across, part.h * down];
+  // A small picture's round corners are drawn sharper than its own pixels.
+  const larger = part ? Math.max(1, 2 / across) : 1;
+  const canvas = new OffscreenCanvas(Math.max(1, Math.round(w * larger)), Math.max(1, Math.round(part ? part.h * across * larger : h)));
+  const ctx = canvas.getContext("2d")!;
+  const isRound = part?.corners.some((r) => r > 0) ?? false;
+  if (part && isRound) {
+    ctx.roundRect(
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+      part.corners.map((r) => r * across * larger),
+    );
+    ctx.clip();
+  }
+  ctx.drawImage(img, x, y, w, h, 0, 0, canvas.width, canvas.height);
+  // A JPEG can't have see-through corners.
+  return {
+    blob: await canvas.convertToBlob({ type: blob.type === "image/jpeg" && !isRound ? "image/jpeg" : "image/webp", quality: 0.9 }),
+    isCut: part !== undefined,
+  };
 }

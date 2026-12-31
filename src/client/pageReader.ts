@@ -1,5 +1,6 @@
 import { type PageColour, pageColours, type PageVariable } from "../shared/pageColours.js";
 import { type PageBox, type PageDrawing, type PageFade, type PageNode, type PagePicture, type PageText, weightOf } from "../shared/pageItems.js";
+import type { Corners } from "../shared/region.js";
 import { joined } from "../shared/path.js";
 import type { Shape } from "../shared/protocol.js";
 import { readPath } from "../shared/svgPath.js";
@@ -240,7 +241,9 @@ class Reader {
     if (REPLACED.has(tag)) return shows ? this.replaced(el, tag, css, at, behind, solid, rotation) : [];
     if (css.display === "contents") return this.content(el, css, at, behind, solid, clip, false, 0).kids;
 
-    if (css.overflowX !== "visible" || css.overflowY !== "visible" || css.clipPath !== "none") {
+    // The body's is the window's: it cuts nothing off, however low the body is.
+    const cuts = el !== this.doc.body && (css.overflowX !== "visible" || css.overflowY !== "visible");
+    if (cuts || css.clipPath !== "none") {
       clip = common(clip, at);
       if (clip.w <= 1 || clip.h <= 1) return []; // text for screen readers only
     }
@@ -248,6 +251,8 @@ class Reader {
     const ground = behind ?? ([255, 255, 255] as const);
     const own = this.colour(css.backgroundColor);
     let fill = own[3] * solid > 0.01 ? over([own[0], own[1], own[2], own[3] * solid], ground) : null;
+    const corners = cornersOf(css, at);
+    const rounded = corners.some((r) => r > 0) && { corners };
     const back: PageNode[] = [];
     // Kept as it is only when it's its own colour that's see-through, not all of the element with what's in it.
     let clear = fill && solid === 1 && own[3] >= 0.05 && own[3] <= 0.95 ? { color: hex(own), opacity: Math.round(own[3] * 100) / 100 } : undefined;
@@ -257,7 +262,13 @@ class Reader {
       const link = /url\("((?:[^"\\]|\\.)*)"\)/.exec(css.backgroundImage)?.[1]?.replace(/\\(.)/g, "$1");
       const first = /(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^()]*\)|#[0-9a-f]{3,8}/i.exec(css.backgroundImage)?.[0];
       if (link && /^data:|^https?:/.test(link) && at.w >= 1) {
-        back.push({ kind: "picture", ...at, picture: this.source({ url: link, crop: { w: Math.round(at.w), h: Math.round(at.h) } }), name: "Background" });
+        back.push({
+          kind: "picture",
+          ...at,
+          picture: this.source({ url: link, crop: { w: Math.round(at.w), h: Math.round(at.h) } }),
+          name: "Background",
+          ...rounded,
+        });
         onPicture = true;
       } else if (first) {
         // A gradient of two colours in a straight line, or any other as the colour it starts with.
@@ -319,6 +330,7 @@ class Reader {
         radius,
         round,
         rotation,
+        ...(cuts && { clips: corners }),
         onPicture,
         kids: [...back, ...kids, ...edges],
       },
@@ -510,7 +522,9 @@ class Reader {
       if (!/^(data:|https?:)/.test(url)) return [];
       const cropped = css.objectFit === "cover" || css.objectFit === "none";
       const picture = this.source({ url, ...(cropped && { crop: { w: Math.round(at.w), h: Math.round(at.h) } }) });
-      return [{ kind: "picture", ...at, picture, name: (el.getAttribute("alt") ?? "").trim() || "Picture" } satisfies PagePicture];
+      const corners = cornersOf(css, at);
+      const name = (el.getAttribute("alt") ?? "").trim() || "Picture";
+      return [{ kind: "picture", ...at, picture, name, ...(corners.some((r) => r > 0) && { corners }) } satisfies PagePicture];
     }
     if (tag === "SVG")
       return [this.shapeIn(el, css, at, rotation) ?? { kind: "picture", ...at, picture: this.source({ svg: this.drawingCode(el, at) }), name: "Drawing" }];
@@ -725,6 +739,17 @@ function trial(written: string, i: number): string {
   const between = written.includes(",") ? ", " : " ";
   if (written.endsWith("%") && /^\d/.test(written)) return [`${(i * 7) % 360}`, "61%", `${41 + Math.floor(i / 180)}%`].join(between);
   return /^\d/.test(written) ? [r, g, b].join(between) : `rgb(${r}, ${g}, ${b})`;
+}
+
+/** How round an element's corners are drawn: as asked, or less where they'd meet. */
+function cornersOf(css: CSSStyleDeclaration, { w, h }: Rect): Corners {
+  const asked = [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomRightRadius, css.borderBottomLeftRadius].map((r) => {
+    const n = parseFloat(r) || 0;
+    return r.includes("%") ? (n / 100) * Math.min(w, h) : n;
+  }) as [number, number, number, number];
+  const [a, b, c, d] = asked;
+  const by = Math.min(1, w / (a + b || 1), w / (c + d || 1), h / (a + d || 1), h / (b + c || 1));
+  return asked.map((r) => r * by) as unknown as Corners;
 }
 
 /** How far an element is turned, in whole degrees. */
