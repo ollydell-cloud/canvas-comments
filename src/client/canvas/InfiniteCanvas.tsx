@@ -203,6 +203,13 @@ export interface SelectHandler {
 /** The attributes the items' elements carry their ids in. */
 const ITEM_ATTRIBUTES = ["note", "diagram", "widget", "model", "checklist", "stroke", "video", "image", "shape"].map((k) => `data-${k}`);
 const ITEM_SELECTOR = ITEM_ATTRIBUTES.map((a) => `[${a}]`).join(", ");
+/** What a finger does something else with than pan, in an item: writing, a player, a map that pans, and what opened over an item. */
+const OWN_FINGER = "input, textarea, select, iframe, video, [data-pans]";
+/** Whether a finger here, on an item or a pin, can pan the canvas (`itemsPan`). */
+function pansFrom(target: Element): boolean {
+  const el = target.closest(`${ITEM_SELECTOR}, [data-pin], [data-no-pan]`);
+  return !!el && el.matches(`${ITEM_SELECTOR}, [data-pin]`) && !target.closest(OWN_FINGER);
+}
 /** The id of the item an element is in, if any. */
 function itemIdOf(target: Element): string | null {
   const el = target.closest(ITEM_SELECTOR);
@@ -240,6 +247,8 @@ interface Props {
   items: CanvasItem[];
   /** False on a read-only canvas: no C key, and the pointer isn't a crosshair. Clicks still reach onCanvasClick. */
   canComment?: boolean;
+  /** On a phone, where items can't be changed: a finger that moves on an item or a pin pans the canvas too. A tap is still the item's. */
+  itemsPan?: boolean;
   /**
    * The mouse or pen pointer's position in world coordinates, whenever it or the camera moves;
    * null when it leaves the canvas or the page is hidden. Not called for touch.
@@ -278,6 +287,7 @@ export function InfiniteCanvas({
   anchor = null,
   items: templateItems,
   canComment = true,
+  itemsPan = false,
   onCursor,
   markers = NO_MARKERS,
   notes,
@@ -316,7 +326,7 @@ export function InfiniteCanvas({
   const pointers = useRef(new Map<number, Point>());
   const dragCursor = useDragCursor();
   /** The current press, to tell a click from a drag or pinch. */
-  const press = useRef<{ start: Point; moved: boolean; multi: boolean } | null>(null);
+  const press = useRef<{ start: Point; moved: boolean; multi: boolean; onItem?: boolean } | null>(null);
   const animation = useRef<{ frame: number; target: Camera } | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Where the mouse or pen is over the canvas, in client coordinates; null when it isn't. */
@@ -867,11 +877,14 @@ export function InfiniteCanvas({
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1) return;
-    if (e.button === 0 && (e.target as Element).closest(INTERACTIVE)) return;
+    const onItem = itemsPan && e.pointerType === "touch" && pansFrom(e.target as Element);
+    if (e.button === 0 && !onItem && (e.target as Element).closest(INTERACTIVE)) return;
     if (e.button === 1) e.preventDefault(); // no middle-click autoscroll
     stopAnimation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    if (pointers.current.size === 0) press.current = { start: { x: e.clientX, y: e.clientY }, moved: false, multi: false };
+    // On an item it's the item's until the finger moves, so that a tap is too, or until there's a second finger.
+    if (!onItem) e.currentTarget.setPointerCapture(e.pointerId);
+    else if (pointers.current.size > 0) for (const id of [...pointers.current.keys(), e.pointerId]) e.currentTarget.setPointerCapture(id);
+    if (pointers.current.size === 0) press.current = { start: { x: e.clientX, y: e.clientY }, moved: false, multi: false, onItem };
     else if (press.current) press.current.multi = true;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
   };
@@ -903,6 +916,7 @@ export function InfiniteCanvas({
     const p = press.current;
     if (p && !p.moved && Math.hypot(now.x - p.start.x, now.y - p.start.y) > CLICK_SLOP) {
       p.moved = true;
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.setPointerCapture(e.pointerId);
       // Set on the page directly: drag state stays out of React.
       dragCursor("grabbing");
     }
@@ -952,6 +966,8 @@ export function InfiniteCanvas({
   }, [emitCursor]);
 
   const onPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Also when it's an item's tap, which can open a new comment's box too.
+    tapped.current = e.pointerType === "touch" && e.type === "pointerup" ? { focused: document.activeElement } : null;
     const m = marquee.current;
     if (m?.pointerId === e.pointerId) {
       marquee.current = null;
@@ -976,14 +992,13 @@ export function InfiniteCanvas({
     dragCursor(null);
     const p = press.current;
     press.current = null;
-    if (!p || p.moved || p.multi || e.type !== "pointerup" || e.button !== 0) return;
+    if (!p || p.moved || p.multi || p.onItem || e.type !== "pointerup" || e.button !== 0) return;
     const r = viewRect.current;
     const c = camera.current;
-    tapped.current = e.pointerType === "touch" ? { focused: document.activeElement } : null;
     onCanvasClick?.({ x: (e.clientX - r.left - c.x) / c.zoom, y: (e.clientY - r.top - c.y) / c.zoom, zoom: c.zoom });
   };
 
-  /** A tap on the canvas that hasn't ended yet, with what had the focus before it did anything. */
+  /** A tap on the canvas, or an item on it, that hasn't ended yet, with what had the focus before it did anything. */
   const tapped = useRef<{ focused: Element | null } | null>(null);
   /** After a tap, browsers also send a mouse press there. If the tap opened a box to write in, it would take the focus back, or press a button of the box that's under the finger by now. */
   const onTouchEnd = (e: React.TouchEvent) => {

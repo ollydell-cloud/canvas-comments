@@ -138,6 +138,8 @@ The wheel and gesture listeners are registered with `passive: false`, so `preven
 
 **Elements that keep their own behaviour:** a press that starts on `button, input, textarea, select, a, label` or `[data-no-pan]` is ignored by the canvas, so checkboxes, pins and the new comment box work normally.
 
+**On a phone** (`itemsPan`), a finger on an item or a pin pans the canvas once it moves, or pinches with a second one. Until then the press is the item's, so a tap still selects it or comments on it. `pansFrom()` leaves out text boxes, players and maps that pan themselves (`data-pans`).
+
 **Click versus drag:** a press counts as a click when the pointer moves no more than 4 screen pixels (`CLICK_SLOP`), only one pointer was involved, and it was the primary button. A click calls `onCanvasClick({ x, y, zoom })` with world coordinates, which the app uses to open a new comment box.
 
 **Animations** (buttons, keys, Fit, navigating to a pin) last 220 ms with ease-out, and are skipped when the user prefers reduced motion. Any user input cancels a running animation.

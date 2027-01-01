@@ -34,7 +34,7 @@ A second bar shows what you can change about the tool you chose or the thing you
 - **Eraser** tool: its three sizes.
 - Anything selected: also **Arrange** (see [Which is on top](#which-is-on-top)) and **Delete**.
 
-On a phone, the toolbar shows six of the tools, with the rest under **⋯**, and so does the bar for what you selected: see [On a phone](index.md#on-a-phone).
+On a phone you can read sticky notes, but not add or change them: see [On a phone](index.md#on-a-phone).
 
 ![Two sticky notes beside 3D vases, one selected, the toolbar down the left with Select chosen, and a bar with the six colours, Arrange and Delete note](img/sticky-notes.jpg)
 

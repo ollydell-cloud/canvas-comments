@@ -29,7 +29,7 @@ When two good options compete, these decide.
 3. **Assistants work in the open.** They act for a named person, with that person's key or token, and show on the canvas while they work.
 4. **What's done on a canvas can be taken back.** Undo covers your own changes, not other people's. What can't be undone, such as deleting a canvas, asks first.
 5. **Comments stay with what they're about.** A pin moves with its item, whatever moved it.
-6. **Small steps that are useful by themselves,** each tried in a real browser as two people, on a phone, and in light and dark.
+6. **Small steps that are useful by themselves,** each tried in a real browser as two people, for reading and commenting on a phone, and in light and dark.
 7. **Plain words.** The interface and the user guide are written for people who don't write code.
 
 ## What matters now
@@ -44,7 +44,7 @@ When two good options compete, these decide.
 | 6 | **Designs to and from code** | Started: people can save a frame as a web page, and assistants can read it as one. A page can be added as editable items with its own names for its colours, by its address, from a file or as code, and assistants can make versions of a design to compare. SVG logos and icons become shapes to edit. Next, if people ask: pages behind a sign-in |
 | 7 | **Thousands of items** | Not started, and not needed until canvases get that big |
 
-**Built, but not proven in real use:** the newest assistant tools, such as laying out frames, drawing curves and making 3D models, have mostly been tested with stand-ins for the AI services. The newest drawing features haven't been tried on a real iPhone.
+**Built, but not proven in real use:** the newest assistant tools, such as laying out frames, drawing curves and making 3D models, have mostly been tested with stand-ins for the AI services. Reading and commenting on a phone hasn't been tried on a real iPhone, nor drawing on a real iPad.
 
 ## What it won't do
 
@@ -53,6 +53,7 @@ When two good options compete, these decide.
 - **Let an assistant act for someone who didn't ask.** Only you can mention your own agent, and a mention uses the writer's key.
 - **Replace a full design tool.** Drawing is there to talk about and to build on together, and stops after components.
 - **Host videos.** They're links, played from their own sites.
+- **Change a canvas on a phone,** for now. The screen is too small: there, people read, comment and ask assistants.
 - **Run on more than one server,** for now. State is in memory.
 
 ## Words we use

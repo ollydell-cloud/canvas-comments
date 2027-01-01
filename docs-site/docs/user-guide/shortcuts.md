@@ -237,7 +237,7 @@ The mouse pointer shows what a click or drag will do: a hand to move the view or
 |---|---|
 | Tap | Add a comment |
 | Drag with one finger | Move the view |
-| Drag a pin | Move its thread, if you started it or own the canvas |
+| Drag a pin | Move its thread, if you started it or own the canvas. On a phone, use **Move** in the thread |
 | Pinch with two fingers | Zoom |
 | Swipe a vehicle's or aircraft's summary left or right | The next or previous one |
 

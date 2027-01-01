@@ -82,7 +82,7 @@ Several selected items show a dashed box round them all. Then:
 - **Delete:** the bin button, or **Delete**.
 - **Stop:** press **Escape**, or click an empty part of the canvas.
 
-Each of these is one step for **Undo**. Others see the items move once you let go; what you've selected is shown only to you. On a phone or tablet, without Shift, you select one item at a time.
+Each of these is one step for **Undo**. Others see the items move once you let go; what you've selected is shown only to you. On a tablet, without Shift, you select one item at a time.
 
 ## Example items
 

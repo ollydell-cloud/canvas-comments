@@ -22,5 +22,10 @@ export function useMediaQuery(query: string): boolean {
 
 /** A phone, either way up: narrow, or short on its side. The same as `compact` in styles.css. */
 export const PHONE = "(max-width: 639px), (max-height: 500px)";
+/**
+ * A phone that's used with a finger, either way up: a canvas is for reading and commenting there, not for changing (DECISIONS.md, 192).
+ * Not a small window on a computer, or a tablet.
+ */
+export const READING = "(hover: none) and (pointer: coarse) and (max-width: 639px), (hover: none) and (pointer: coarse) and (max-height: 500px)";
 /** Whether this is a phone: the canvas page shows only what's used most, with the rest behind **More** and ⋯. */
 export const usePhone = (): boolean => useMediaQuery(PHONE);

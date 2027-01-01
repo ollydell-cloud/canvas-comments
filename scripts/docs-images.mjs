@@ -41,7 +41,7 @@ const done = (page) => page.context().close(); // its pointer would show in the 
 const openGlaze = (page) => page.locator(`[data-pin="${threads.glaze.id}"]`).click();
 const dialog = (page) => page.locator("dialog[open]");
 
-/** On a phone: what a canvas shows, and beside it a box's other options, under ⋯. */
+/** On a phone: what a canvas shows, and beside it a new comment being written. */
 async function onPhone(canvasId) {
   const page = await priyaPage(browser, "light", { viewport: { width: 390, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.goto(`${base}/c/${canvasId}`);
@@ -49,8 +49,9 @@ async function onPhone(canvasId) {
   await box.waitFor();
   await wait(800);
   const shots = [await page.screenshot()];
+  await page.getByRole("button", { name: "New comment" }).tap();
   await box.tap();
-  await page.getByRole("toolbar", { name: "Selected item" }).getByRole("button", { name: "More", exact: true }).tap();
+  await page.getByRole("dialog", { name: "New comment" }).locator("textarea").fill("Could this be wider?");
   await wait(400);
   shots.push(await page.screenshot());
   await page.context().close();

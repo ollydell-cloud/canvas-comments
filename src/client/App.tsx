@@ -46,7 +46,7 @@ import { btnLink, btnSecondary } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
 import { undoesTyping } from "./keys.js";
-import { PHONE, WIDE, useMediaQuery, usePhone } from "./media.js";
+import { PHONE, READING, WIDE, useMediaQuery, usePhone } from "./media.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { WidgetsIndex } from "./WidgetsIndex.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
@@ -187,6 +187,29 @@ export function App() {
 }
 
 const NO_IDS: readonly string[] = [];
+/** On a phone, which has no tools: starts a comment, at the next tap on the canvas. */
+const NewCommentButton = ({ placing, disabled, onClick }: { placing: boolean; disabled: boolean; onClick: () => void }) => (
+  <button
+    className="grid size-10.5 cursor-pointer place-items-center rounded-full border border-line bg-card shadow-lg disabled:opacity-50 aria-pressed:text-accent"
+    onClick={onClick}
+    disabled={disabled}
+    aria-pressed={placing}
+    aria-label="New comment"
+  >
+    <svg
+      className="size-5"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    >
+      <path d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM12 8v6M9 11h6" />
+    </svg>
+  </button>
+);
 /** Everyone a mention here can mean. The same list until that changes. */
 function useNames(threads: readonly Thread[], online: readonly string[], me: string): readonly string[] {
   const key = useMemo(() => JSON.stringify(namesOn(threads, online, me)), [threads, online, me]);
@@ -290,8 +313,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     return cuts.size === 0 ? shownItems : shownItems.map((i) => (cuts.has(i.id) ? { ...i, within: cuts.get(i.id)! } : i));
   }, [framed, live.shapes, hidden, shownItems]);
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
-  /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
-  const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
+  /** Locked by someone else: read and play back, but no changes or comments (the server refuses them too). */
+  const isLocked = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
+  /** On a phone: the items can't be changed, but comments and the assistant work as anywhere. */
+  const reading = useMediaQuery(READING);
+  const readOnly = isLocked || reading;
 
   // My own colour applies straight away, before the server echoes it back.
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
@@ -627,7 +653,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // the canvas in the app, or hiding its tab, doesn't wait: the items are captured at once.
   const itemsKey = fingerprint(allItems);
   const thumbnailKey = rt.canvas?.thumbnail?.key ?? null;
-  const thumbnailDue = !!itemsKey && itemsKey !== thumbnailKey && rt.status === "open" && !readOnly;
+  const thumbnailDue = !!itemsKey && itemsKey !== thumbnailKey && rt.status === "open" && !isLocked;
   const anySelected = selecting.anySelected || !!editing || !!editingChecklist;
   /** Makes the picture and sends it. Answers whether there was one. */
   const captureAndSend = async (key: string, pace: Pace): Promise<boolean> => {
@@ -1426,17 +1452,21 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
       // or moves an open new comment box (keeping its text) to the new spot.
       pausePlayback();
-      if (readOnly) return popover && setSelectedId(null); // nothing to add here
+      if (isLocked) return popover && setSelectedId(null); // nothing to add here
       if (popover && !draft) return setSelectedId(null);
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(allItems, x, y)?.id ?? null });
+      if (reading) chooseTool("select"); // one comment at a time: there are no tools to go back with
     },
     [
       draft,
       popover,
       pausePlayback,
       allItems,
+      isLocked,
       readOnly,
+      reading,
+      chooseTool,
       moving,
       moveThread,
       addNote,
@@ -1734,6 +1764,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     );
   };
   const canAdd = !readOnly && !playback && connected;
+  /** On a phone: **New comment** was chosen, and the next tap on the canvas is its place. */
+  const placing = reading && tool === "comment" && !draft;
   useClipboard({
     items: rt,
     selectedIds,
@@ -1830,8 +1862,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     onShow: wide ? showOnCanvas : showOnCanvasAndClose,
     onClose: wide ? undefined : hideComments,
     me: author,
-    disabled: !connected || readOnly,
-    lockedBy: readOnly ? rt.canvas!.createdBy : null,
+    disabled: !connected || isLocked,
+    lockedBy: isLocked ? rt.canvas!.createdBy : null,
     owner: rt.canvas?.createdBy ?? null,
     onStartMove: startMove,
     send: changes.send,
@@ -2179,8 +2211,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                                 : null
                       }
                       select={selectHandler}
-                      crosshair={!readOnly && (tool !== "select" || moving !== null)}
-                      canComment={!readOnly}
+                      crosshair={!isLocked && (tool !== "select" || moving !== null)}
+                      canComment={!isLocked}
+                      itemsPan={reading}
                       onCanvasClick={onCanvasClick}
                       onCursor={rt.moveCursor}
                       markers={markers}
@@ -2197,8 +2230,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onSelect={selectFromList}
                             onShow={showOnCanvas}
                             me={author}
-                            disabled={!connected || readOnly}
-                            lockedBy={readOnly ? rt.canvas!.createdBy : null}
+                            disabled={!connected || isLocked}
+                            lockedBy={isLocked ? rt.canvas!.createdBy : null}
                             owner={rt.canvas!.createdBy}
                             onStartMove={startMove}
                             send={changes.send}
@@ -2282,13 +2315,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       </div>
                     )}
                     {roomy && assistantToggle && <div className="pointer-events-auto">{assistantToggle}</div>}
-                    <div className="pointer-events-auto">
+                    {/* When reading there's only something to undo after a comment: then they show. */}
+                    <div className={`pointer-events-auto ${reading && !changes.undoLabel && !changes.redoLabel ? "hidden" : ""}`}>
                       <UndoButtons
                         undoLabel={tool === "pen" && pen.points > 0 ? "last point" : changes.undoLabel}
                         redoLabel={changes.redoLabel}
                         onUndo={undo}
                         onRedo={changes.redo}
-                        disabled={!connected || readOnly}
+                        disabled={!connected || isLocked}
                       />
                     </div>
                   </div>
@@ -2297,7 +2331,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     <AssistantPanel
                       open={showAssistant && !playback}
                       assistants={rt.assistants}
-                      readOnly={notesReadOnly}
+                      readOnly={isLocked || !connected}
                       asking={asking}
                       onProvider={setAssistantProvider}
                       onAsk={askAssistant}
@@ -2330,15 +2364,24 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       {newDot}
                     </button>
                   )}
-                  {moving && (
-                    // Moving a thread with Move: a fixed-width bar, so it doesn't shift as it appears.
+                  {(moving || placing) && (
+                    // Moving a thread with Move, or a new comment on a phone: a fixed-width bar, so it doesn't shift as it appears.
                     <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4">
                       <div
                         role="status"
                         className="pointer-events-auto flex w-[min(28rem,100%)] items-center justify-between gap-3 rounded-full border border-accent bg-card py-1.5 pr-2 pl-4 text-sm shadow-lg"
                       >
-                        <span>Click where the thread should go.</span>
-                        <CloseButton label="Cancel moving the thread" tip="Cancel moving" onClick={() => setMoving(null)} />
+                        {moving ? (
+                          <>
+                            <span>Click where the thread should go.</span>
+                            <CloseButton label="Cancel moving the thread" tip="Cancel moving" onClick={() => setMoving(null)} />
+                          </>
+                        ) : (
+                          <>
+                            <span>Tap where your comment should go.</span>
+                            <CloseButton label="Cancel the new comment" tip="Cancel" onClick={() => chooseTool("select")} />
+                          </>
+                        )}
                       </div>
                     </div>
                   )}
@@ -2434,10 +2477,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       </div>
                     </div>
                   )}
-                  {/* On phones, above the assistant's button. */}
-                  {!roomy && !showLayers && !showAssistant && rt.canvas && !playback && (
+                  {/* On phones, above the assistant's button: for reading, a new comment instead of the layers. */}
+                  {!roomy && !showLayers && !showAssistant && rt.canvas && !playback && !(reading && isLocked) && (
                     <div className="absolute right-4 bottom-28 z-10">
-                      <LayersButton round open={false} onClick={toggleLayers} />
+                      {reading ? (
+                        <NewCommentButton placing={placing} disabled={!connected} onClick={() => chooseTool(placing ? "select" : "comment")} />
+                      ) : (
+                        <LayersButton round open={false} onClick={toggleLayers} />
+                      )}
                     </div>
                   )}
                   {showLayers && !playback && rt.canvas && !editingLook && (

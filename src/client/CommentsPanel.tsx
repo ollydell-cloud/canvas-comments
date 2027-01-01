@@ -12,6 +12,7 @@ import { TypingIndicator } from "./typing.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
+import { READING, useMediaQuery } from "./media.js";
 import { NewDot } from "./NewDot.js";
 import { type News, newLabel } from "./useNews.js";
 
@@ -159,6 +160,7 @@ function ListView({
   onPlay,
   onClose,
 }: Props) {
+  const reading = useMediaQuery(READING);
   // Changes other people make to which threads are in this list wait for a button, so they
   // don't move the list under you: joining threads stay out, leaving ones stay in their place.
   const { pending, reveal } = useNewArrivals(threads, me, filter, removedBy);
@@ -208,10 +210,18 @@ function ListView({
         ))}
       <div className="flex items-center justify-between gap-3">
         <p className={hint}>
-          Choose <strong className="font-medium">Comment</strong>
-          <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden"> (C)</span> in the toolbar, then{" "}
-          <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">click</span>
-          <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">tap</span> where it goes.
+          {reading ? (
+            <>
+              Choose <strong className="font-medium">New comment</strong> on the canvas, then tap where it goes.
+            </>
+          ) : (
+            <>
+              Choose <strong className="font-medium">Comment</strong>
+              <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden"> (C)</span> in the toolbar, then{" "}
+              <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">click</span>
+              <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">tap</span> where it goes.
+            </>
+          )}
         </p>
         {onResolveAll && <ResolveAll threads={threads} disabled={disabled} onResolveAll={onResolveAll} />}
       </div>
