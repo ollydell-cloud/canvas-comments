@@ -54,7 +54,8 @@ import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute, widgetPath } from 
 import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { NewDot } from "./NewDot.js";
-import { useNews } from "./useNews.js";
+import { namesOn } from "../shared/newForYou.js";
+import { titleWith, useNews } from "./useNews.js";
 import { useClipboard } from "./useClipboard.js";
 import { useEraser } from "./useEraser.js";
 import { useHighlighter } from "./useHighlighter.js";
@@ -92,7 +93,7 @@ import { LayersButton, LayersPanel } from "./LayersPanel.js";
 import { withPageNames } from "../shared/pageColours.js";
 import { coloursInFrame, FrameColours } from "./FrameColours.js";
 import { coloursAt, settingFrame, unnamed, usesOf } from "../shared/colours.js";
-import { type NamedColour, ROBOT_MARK } from "../shared/protocol.js";
+import type { NamedColour } from "../shared/protocol.js";
 import type { TreeItem } from "./layerTree.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
 import { useApiKeys } from "./useApiKeys.js";
@@ -186,13 +187,9 @@ export function App() {
 }
 
 const NO_IDS: readonly string[] = [];
-/** Everyone a mention here can mean: who has commented, who's here and me. The same list until that changes. */
+/** Everyone a mention here can mean. The same list until that changes. */
 function useNames(threads: readonly Thread[], online: readonly string[], me: string): readonly string[] {
-  const key = useMemo(() => {
-    const authors = threads.flatMap((t) => t.comments.filter((c) => !c.deleted).map((c) => c.author));
-    const all = [...new Set([me, ...online, ...authors])].filter((name) => !isAssistantName(name) && !name.startsWith(`${ROBOT_MARK} `));
-    return JSON.stringify(all.sort());
-  }, [threads, online, me]);
+  const key = useMemo(() => JSON.stringify(namesOn(threads, online, me)), [threads, online, me]);
   return useMemo(() => JSON.parse(key) as string[], [key]);
 }
 const NO_COLOURS: readonly NamedColour[] = [];
@@ -227,9 +224,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const namedColours = live.canvas?.colours ?? NO_COLOURS;
   const colourUses = useMemo(() => usesOf(live.shapes, namedColours), [live.shapes, namedColours]);
   useEffect(fixPageZoom, []);
-  useEffect(() => {
-    document.title = canvasName ? `${canvasName} · Canvas Comments` : "Canvas Comments";
-  }, [canvasName]);
   /** The canvas's items: a fixed set for its template, empty on a blank canvas (or until it has loaded). */
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
@@ -446,6 +440,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     open: popover ?? (showComments ? selected : null),
     notify: rt.notify,
   });
+  const newHere = [...news.values()].reduce((n, count) => n + count, 0);
+  useEffect(() => {
+    document.title = titleWith(newHere, canvasName ? `${canvasName} · Canvas Comments` : "Canvas Comments");
+  }, [newHere, canvasName]);
   // Other people typing, by thread (useRealtime leaves out my own typing).
   const typing = rt.typing;
   const openCount = rt.threads.filter((t) => !t.resolved).length;

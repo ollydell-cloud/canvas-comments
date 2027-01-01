@@ -109,3 +109,38 @@ it("someone who signed in has read it on their other devices too, and can be nam
   await shows(entry(phone, "See this"));
   await gone(dots(phone));
 });
+
+it("the dashboard says how much is new on each canvas, as it comes, and so does the tab", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const ida = await app.open("Ida", "/dashboard");
+  const link = ida.getByRole("link", { name: /^Test canvas/ });
+  await shows(link);
+  const place = async () => {
+    const { x, y } = (await link.boundingBox())!;
+    return { x, y };
+  };
+  const before = await place();
+  const bo = await app.server.person("Bo", canvasId);
+  const asked = await start(bo, "Is it ready, @Ida?");
+  await reply(bo, asked, "We sail on Friday, @Ida");
+  await shows(ida.getByRole("link", { name: /^Test canvas ?, 2 new comments$/ }));
+  await expect.poll(() => ida.title()).toBe("(2) Dashboard · Canvas Comments");
+  expect(await place()).toEqual(before); // nothing moves for it
+  await ida.getByRole("button", { name: "Grid" }).click();
+  await shows(ida.getByRole("link", { name: /^Test canvas ?, 2 new comments$/ }));
+  await shows(ida.locator("[data-new-count]").filter({ hasText: "2" }));
+
+  // Read in another tab of the same browser, it goes here too.
+  const canvas = await ida.context().newPage();
+  await canvas.goto(`${app.server.url}/c/${canvasId}`);
+  await isLive(canvas);
+  await expect.poll(() => canvas.title()).toBe("(2) Test canvas · Canvas Comments");
+  await canvas.bringToFront();
+  await pinWith(canvas, "Is it ready").click();
+  await expect.poll(() => canvas.title()).toBe("Test canvas · Canvas Comments");
+  await shows(ida.getByRole("link", { name: "Test canvas", exact: true }));
+  await gone(ida.locator("[data-new-count]"));
+  await expect.poll(() => ida.title()).toBe("Dashboard · Canvas Comments");
+  await ida.reload();
+  await shows(ida.getByRole("link", { name: "Test canvas", exact: true }));
+});

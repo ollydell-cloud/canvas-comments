@@ -19,6 +19,7 @@ import { useFeeds } from "./config.js";
 import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
 import { CloseButton } from "./CloseButton.js";
 import { ShareDialog, shareCanvas } from "./Share.js";
+import { newLabel, titleWith, useNewsByCanvas } from "./useNews.js";
 import { CanvasOptionsDialog } from "./CanvasOptions.js";
 import { OpenFileButton, useCanvasDownload } from "./CanvasFiles.js";
 
@@ -107,9 +108,11 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
   const [notice, setNotice] = useState<string | null>(null);
   /** Whose panel is open (PersonPanel): their activity on every canvas. */
   const [person, setPerson] = useState<string | null>(null);
+  useNewsByCanvas(author, signedIn, rt.status === "open", rt.notify);
+  const newAnywhere = Object.values(rt.news).reduce((n, count) => n + count, 0);
   useEffect(() => {
-    document.title = "Dashboard · Canvas Comments";
-  }, []);
+    document.title = titleWith(newAnywhere, "Dashboard · Canvas Comments");
+  }, [newAnywhere]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 2500);
@@ -223,13 +226,13 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
                     {owner === "me" ? "You don't own any canvases yet. The ones you create are yours." : "No canvases yet."}
                   </p>
                 ) : prefs.view === "list" ? (
-                  <CanvasTable canvases={shown} actions={actions} />
+                  <CanvasTable canvases={shown} news={rt.news} actions={actions} />
                 ) : (
                   // grid-cols-1 on phones: an automatic column would grow to its content's width (Safari counts a thumbnail's 480 px).
                   <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {shown.map((c) => (
                       <li key={c.id}>
-                        <CanvasCard canvas={c} actions={actions} />
+                        <CanvasCard canvas={c} fresh={rt.news[c.id] ?? 0} actions={actions} />
                       </li>
                     ))}
                   </ul>
@@ -524,8 +527,22 @@ type MenuCanvas = Pick<Canvas, "id" | "name" | "locked" | "createdBy">;
 
 const countsOf = (c: CanvasSummary) => `${c.open} open · ${c.threads} ${c.threads === 1 ? "thread" : "threads"}`;
 
+/** How many comments on a canvas are new for me, over the corner of its card or picture, so it moves nothing. */
+const NewCount = ({ n }: { n: number }) =>
+  n > 0 && (
+    <span
+      aria-hidden="true"
+      data-new-count
+      className="pointer-events-none absolute -top-2 -left-2 z-[1] grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-xs font-semibold text-white tabular-nums ring-2 ring-bg"
+    >
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+/** The same in words, in the canvas's link. */
+const NewWords = ({ n }: { n: number }) => n > 0 && <span className="sr-only">, {newLabel(n)}</span>;
+
 /** The list view: a table, a row per canvas. Each row opens its canvas (a stretched link). */
-function CanvasTable({ canvases, actions }: { canvases: CanvasSummary[]; actions: EntryActions }) {
+function CanvasTable({ canvases, news, actions }: { canvases: CanvasSummary[]; news: Readonly<Record<string, number>>; actions: EntryActions }) {
   const th = "px-3 py-2 text-left text-xs font-medium text-muted";
   return (
     <table className="w-full table-fixed border-collapse text-[13px]">
@@ -556,10 +573,14 @@ function CanvasTable({ canvases, actions }: { canvases: CanvasSummary[]; actions
           >
             <td className="px-3 py-2.5">
               <span className="flex items-center gap-3">
-                <Thumbnail canvas={c} className="h-9 w-16" />
+                <span className="relative shrink-0">
+                  <Thumbnail canvas={c} className="h-9 w-16" />
+                  <NewCount n={news[c.id] ?? 0} />
+                </span>
                 <span className="flex min-w-0 flex-col">
                   <Link href={canvasPath(c.id)} className="truncate font-semibold text-fg no-underline after:absolute after:inset-0 focus-visible:outline-none">
                     {c.name}
+                    <NewWords n={news[c.id] ?? 0} />
                   </Link>
                   <span className="truncate text-xs text-muted">
                     {c.locked && <LockedLabel canvas={c} me={actions.me} />}
@@ -586,9 +607,10 @@ function CanvasTable({ canvases, actions }: { canvases: CanvasSummary[]; actions
 }
 
 /** The grid view: a card per canvas, with a large picture. The whole card opens it. */
-function CanvasCard({ canvas, actions }: { canvas: CanvasSummary; actions: EntryActions }) {
+function CanvasCard({ canvas, fresh, actions }: { canvas: CanvasSummary; fresh: number; actions: EntryActions }) {
   return (
     <div className="relative flex h-full flex-col gap-2.5 rounded-[10px] border border-line bg-card p-3 has-[a:hover]:border-accent has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent">
+      <NewCount n={fresh} />
       <Thumbnail canvas={canvas} className="aspect-[2/1] w-full" />
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -597,6 +619,7 @@ function CanvasCard({ canvas, actions }: { canvas: CanvasSummary; actions: Entry
             className="truncate font-semibold text-fg no-underline after:absolute after:inset-0 after:rounded-[10px] focus-visible:outline-none"
           >
             {canvas.name}
+            <NewWords n={fresh} />
           </Link>
           <span className="truncate text-xs text-muted">
             {canvas.locked && <LockedLabel canvas={canvas} me={actions.me} />}

@@ -2055,6 +2055,11 @@ export type ClientMessage =
    * someone who signed in; others keep it in their browser. All their connections get `reads`, if that changed anything.
    */
   | { type: "threads.read"; read: Record<string, string>; requestId?: string }
+  /**
+   * On the index: asks how many comments on each canvas are new for the sender, now and whenever that changes (`news`), until they
+   * leave it. `reads`: what they've read, from someone who only typed a name; with an account the server knows. Again when that changes.
+   */
+  | { type: "news.watch"; reads?: Reads; requestId?: string }
   /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
   | { type: "typing"; threadId: string | null }
   /** Is the connection still alive? Answered with `ok` (or a rate-limit `error`): any answer proves it is. */
@@ -2191,6 +2196,8 @@ export type ServerMessage =
   | { type: "accounts"; accounts: Accounts }
   /** What the receiver has read, for what's new for them (shared/newForYou.ts): after hello, and when it changes. Only to someone who signed in, and only theirs. */
   | { type: "reads"; reads: Reads; requestId?: string }
+  /** How many comments on each canvas are new for the receiver, by canvas id, those with any: after news.watch, and when it changes. */
+  | { type: "news"; news: Record<string, number>; requestId?: string }
   /**
    * The client version the server serves, first on every connection (a hash of index.html; "dev"
    * without a build), and its release. Sent again to everyone once the release becomes known.

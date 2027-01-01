@@ -24,6 +24,7 @@ const threadOf = (msg: ServerMessage): Thread => {
   if (msg.type !== "thread.upsert") throw new Error(JSON.stringify(msg));
   return msg.thread;
 };
+const start = async (person: Person, body: string) => threadOf(await person.ask({ type: "thread.create", body, anchor: NOWHERE }));
 const readsOf = async (person: Person) => (await person.sees("reads")).reads;
 const reads = (person: Person) => person.messages.filter((m) => m.type === "reads").length;
 
@@ -87,5 +88,62 @@ describe("what someone has read", () => {
     await one.ask({ type: "threads.read", read: { [thread.id]: last } });
     await olga.ask({ type: "canvas.delete", canvasId });
     expect((await readsOf(await ada())).threads).not.toHaveProperty(thread.id);
+  });
+});
+
+describe("what's new on the dashboard", () => {
+  const ALL = { since: "2000-01-01T00:00:00.000Z", threads: {} };
+
+  it("is counted for a typed name by what it says it has read, and again when that or the comments change", async () => {
+    const { canvasId, olga, thread } = await discussion();
+    const gus = await server.person("Gus");
+    expect(await gus.ask({ type: "news.watch", reads: ALL })).toMatchObject({ type: "news", news: {} });
+    const from = gus.mark();
+    const asked = threadOf(await olga.ask({ type: "comment.add", threadId: thread.id, parentId: null, body: "And you, @gus?" }));
+    expect((await gus.sees("news", () => true, from)).news).toEqual({ [canvasId]: 1 });
+    // Something that isn't news to him isn't sent.
+    const quiet = gus.mark();
+    await olga.ask({ type: "comment.add", threadId: thread.id, parentId: null, body: "Or anyone" });
+    await gus.settled();
+    expect(gus.messages.slice(quiet).filter((m) => m.type === "news")).toEqual([]);
+    const reads = { since: ALL.since, threads: { [thread.id]: asked.comments.at(-1)!.createdAt } };
+    expect(await gus.ask({ type: "news.watch", reads })).toMatchObject({ type: "news", news: {} });
+  });
+
+  it("is counted by the account for someone who signed in, and goes down when they read on another device", async () => {
+    await readsOf(await ada()); // from now on, things are new for her
+    const { canvasId, olga, thread } = await discussion();
+    const [dashboard, canvas] = [await ada(), await ada(canvasId)];
+    const last = threadOf(await olga.ask({ type: "comment.add", threadId: thread.id, parentId: null, body: "@Ada?" })).comments.at(-1)!.createdAt;
+    // What she says she's read doesn't count: the account knows.
+    expect(await dashboard.ask({ type: "news.watch", reads: { since: "2999", threads: {} } })).toMatchObject({ news: { [canvasId]: 1 } });
+    const from = dashboard.mark();
+    await canvas.ask({ type: "threads.read", read: { [thread.id]: last } });
+    expect((await dashboard.sees("news", () => true, from)).news).toEqual({});
+  });
+
+  it("is only for the dashboard, and refuses what isn't a list", async () => {
+    const { canvasId, olga } = await discussion();
+    expect((await olga.ask({ type: "news.watch", reads: ALL })).type).toBe("error");
+    const gus = await server.person("Gus");
+    const many = Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`t${i}`, "2027"]));
+    for (const reads of [
+      undefined,
+      null,
+      [],
+      { since: 1, threads: {} },
+      { since: "", threads: [] },
+      { since: "", threads: { a: 1 } },
+      { since: "", threads: many },
+    ])
+      expect((await gus.ask({ type: "news.watch", reads } as never)).type).toBe("error");
+    // Having left the dashboard, he's told no more.
+    await gus.ask({ type: "news.watch", reads: ALL });
+    gus.send({ type: "hello", author: "Gus", canvasId });
+    await gus.sees("snapshot");
+    const from = gus.mark();
+    await start(olga, "Gus, @Gus!");
+    await gus.settled();
+    expect(gus.messages.slice(from).filter((m) => m.type === "news")).toEqual([]);
   });
 });
