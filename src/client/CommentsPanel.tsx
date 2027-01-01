@@ -12,6 +12,8 @@ import { TypingIndicator } from "./typing.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
+import { NewDot } from "./NewDot.js";
+import { type News, newLabel } from "./useNews.js";
 
 export type Filter = "open" | "resolved" | "all";
 
@@ -33,6 +35,8 @@ interface Props {
   notify: (msg: ClientMessage) => void;
   /** Other people writing, by thread (excluding me). */
   typing: Typing;
+  /** Threads with something new for me: a dot marks them. */
+  news?: News;
   /** A thread open beside its pin, marked in the list. */
   activeId?: string | null;
   /** Leave out the title and filter tabs, when they're shown elsewhere (the rolled-up panel). */
@@ -99,8 +103,13 @@ export function CommentsPanel(props: Props) {
   return props.selected ? <ThreadView key={props.selected.id} {...props} thread={props.selected} /> : <ListView {...props} />;
 }
 
+const NO_NEWS: News = new Map();
+
 /** Open / Resolved / All, with counts. */
-export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" | "filter" | "onFilter">) {
+export function FilterTabs({ threads, filter, onFilter, news = NO_NEWS }: Pick<Props, "threads" | "filter" | "onFilter" | "news">) {
+  /** Something new that this filter hides: Open or Resolved, whichever isn't shown. */
+  const hidesNews = (key: Filter) =>
+    key !== "all" && filter !== "all" && key !== filter && threads.some((t) => t.resolved === (key === "resolved") && news.has(t.id));
   const counts = {
     open: threads.filter((t) => !t.resolved).length,
     resolved: threads.filter((t) => t.resolved).length,
@@ -119,16 +128,37 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
           key={key}
           aria-pressed={filter === key}
           onClick={() => onFilter(key)}
-          className={`cursor-pointer rounded-md px-2.5 py-1 whitespace-nowrap ${filter === key ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
+          className={`relative cursor-pointer rounded-md px-2.5 py-1 whitespace-nowrap ${filter === key ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
         >
           {label} <span className="tabular-nums opacity-80">{counts[key]}</span>
+          {hidesNews(key) && (
+            <>
+              <NewDot className="-top-1 -right-1" />
+              <span className="sr-only">, with new comments</span>
+            </>
+          )}
         </button>
       ))}
     </div>
   );
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me, removedBy, onPlay, onClose }: Props) {
+function ListView({
+  threads,
+  filter,
+  onFilter,
+  onSelect,
+  typing,
+  news = NO_NEWS,
+  activeId,
+  headerless,
+  disabled,
+  onResolveAll,
+  me,
+  removedBy,
+  onPlay,
+  onClose,
+}: Props) {
   // Changes other people make to which threads are in this list wait for a button, so they
   // don't move the list under you: joining threads stay out, leaving ones stay in their place.
   const { pending, reveal } = useNewArrivals(threads, me, filter, removedBy);
@@ -164,7 +194,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
               <CloseButton label="Close comments" onClick={onClose} />
             </div>
             <div className="flex items-center justify-between gap-2">
-              <FilterTabs threads={threads} filter={filter} onFilter={onFilter} />
+              <FilterTabs threads={threads} filter={filter} onFilter={onFilter} news={news} />
               {onPlay !== undefined && <PlayButton onPlay={onPlay} />}
             </div>
           </>
@@ -172,7 +202,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-semibold">Comments</h2>
             <span className="ml-auto" />
-            <FilterTabs threads={threads} filter={filter} onFilter={onFilter} />
+            <FilterTabs threads={threads} filter={filter} onFilter={onFilter} news={news} />
             {onPlay !== undefined && <PlayButton onPlay={onPlay} />}
           </div>
         ))}
@@ -212,6 +242,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
               <ThreadSummary
                 thread={t}
                 typing={typing[t.id] ?? NOT_TYPING}
+                fresh={news.get(t.id) ?? 0}
                 active={t.id === activeId}
                 leaving={!!pending.get(t.id)?.leaving}
                 deleted={pending.get(t.id)?.change === "deleted"}
@@ -277,6 +308,7 @@ function ResolveAll({ threads, disabled, onResolveAll }: { threads: Thread[]; di
 const ThreadSummary = memo(function ThreadSummary({
   thread,
   typing,
+  fresh,
   active,
   leaving,
   deleted,
@@ -284,6 +316,8 @@ const ThreadSummary = memo(function ThreadSummary({
 }: {
   thread: Thread;
   typing: string[];
+  /** How many comments in it are new for me. */
+  fresh: number;
   active: boolean;
   /** Someone else moved it out of this filter: dimmed, until the list applies the change. */
   leaving: boolean;
@@ -300,8 +334,14 @@ const ThreadSummary = memo(function ThreadSummary({
       disabled={deleted}
       data-thread-entry={thread.id}
       aria-current={active || undefined}
-      className={`flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"} ${leaving ? "opacity-60" : ""} disabled:cursor-default disabled:hover:border-line`}
+      className={`relative flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"} ${leaving ? "opacity-60" : ""} disabled:cursor-default disabled:hover:border-line`}
     >
+      {fresh > 0 && (
+        <>
+          <NewDot className="-top-1 -left-1" />
+          <span className="sr-only">{newLabel(fresh)}. </span>
+        </>
+      )}
       <div className="flex w-full items-center gap-2 text-[13px]">
         {first && !first.deleted && <Avatar name={first.author} size="xs" />}
         <span className="font-semibold">{first?.deleted ? "Deleted comment" : first?.author}</span>

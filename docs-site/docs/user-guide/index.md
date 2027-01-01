@@ -54,7 +54,7 @@ To change your name or avatar colour later, select **change** next to your name 
 
 ### Sign out
 
-Select **sign out** next to your name at the top right, whether you signed in or typed a name. The app forgets your name and colour on this device and takes you to the home page, where you can read about the app without a name. Your comments and canvases stay as they are. To come back, open the app and pick a name or sign in again.
+Select **sign out** next to your name at the top right, whether you signed in or typed a name. The app forgets your name, your colour and what you've read on this device, and takes you to the home page, where you can read about the app without a name. Your comments and canvases stay as they are. To come back, open the app and pick a name or sign in again.
 
 On the name screen, **Home page** at the bottom also takes you to the home page without picking a name.
 

@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useState } from "react";
+import { createContext, createElement, type ReactNode, use, useEffect, useState } from "react";
 import type { AccessToken, Typing } from "../shared/protocol.js";
 import { AI_PROVIDER_INFO, type AiProvider, type ApiKeyInfo, isKeyedAi } from "../shared/ai.js";
 import type { ClientConfig } from "../shared/config.js";
@@ -15,6 +15,8 @@ export interface Mentionables {
   agents: readonly { handle: string; name: string }[];
   /** People on the canvas, me and assistants left out. */
   people: readonly string[];
+  /** People who have commented here, and aren't on it now. */
+  away: readonly string[];
   me: string;
   /** Assistants waiting for their turn, by thread, next first: "ChatGPT (for Ada)". */
   waiting: Typing;
@@ -29,6 +31,13 @@ export interface Mentionables {
 export const MentionsContext = createContext<Mentionables | null>(null);
 
 export const useMentionables = () => use(MentionsContext);
+
+/** The people a mention on this canvas can mean, for highlighting: the same list while nobody new comes. */
+export const NamesContext = createContext<readonly string[]>([]);
+
+/** Both, for a canvas page. */
+export const MentionsProvider = ({ value, names, children }: { value: Mentionables; names: readonly string[]; children: ReactNode }) =>
+  createElement(MentionsContext, { value }, createElement(NamesContext, { value: names }, children));
 
 /**
  * Who I can ask, the one to start with first: the services I have a key for (not one for making 3D
@@ -82,7 +91,8 @@ export function mentionOptions(m: Mentionables, query: string): MentionOption[] 
   const people = m.people
     .filter(matches)
     .map((name) => ({ id: `person-${name}`, label: name, detail: "On this canvas", insert: `@${name} `, assistant: null }));
-  return [...assistants, ...agents, ...people].slice(0, 8);
+  const away = m.away.filter(matches).map((name) => ({ id: `person-${name}`, label: name, detail: "Not here now", insert: `@${name} `, assistant: null }));
+  return [...assistants, ...agents, ...people, ...away].slice(0, 8);
 }
 
 /** My tokens that have a handle (GET /api/tokens), for the list after "@"; none when not signed in. */

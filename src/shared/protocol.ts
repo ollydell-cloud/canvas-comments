@@ -2,6 +2,7 @@
 
 import type { FillPart } from "./fade.js";
 import type { OwnColoursPatch } from "./colours.js";
+import type { Reads } from "./newForYou.js";
 import { type Airport, AIRPORTS } from "./airports.js";
 import { distanceKm } from "./geo.js";
 import type { Finish, ModelOrientation, ModelShape } from "./modelLibrary.js";
@@ -1205,6 +1206,9 @@ export const agentNameFor = (owner: string) => `${AGENT_MARK} ${owner}'s assista
 /** Whether a name is an AI assistant's, shown on a canvas while it works there through the MCP endpoint. */
 export const isAgentName = (author: string) => author.startsWith(`${AGENT_MARK} `);
 
+/** Marks a robot user's name, before the first name: "🤖 Ada". */
+export const ROBOT_MARK = "🤖";
+
 /** How long the outline around items an assistant just changed shows, in ms. */
 export const AGENT_FLASH_MS = 1500;
 
@@ -2046,6 +2050,11 @@ export type ClientMessage =
    * your own. What others changed since stays. Answered with `agent.undone`.
    */
   | { type: "agent.undo"; name?: string; commentId?: string; requestId?: string }
+  /**
+   * Threads the sender has read (thread id → when the last comment they've seen was written), kept with their account. Only from
+   * someone who signed in; others keep it in their browser. All their connections get `reads`, if that changed anything.
+   */
+  | { type: "threads.read"; read: Record<string, string>; requestId?: string }
   /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
   | { type: "typing"; threadId: string | null }
   /** Is the connection still alive? Answered with `ok` (or a rate-limit `error`): any answer proves it is. */
@@ -2180,6 +2189,8 @@ export type ServerMessage =
   | { type: "avatars"; avatars: Avatars }
   /** Signed-in accounts by name, after hello and whenever someone signs in for the first time or changes picture. */
   | { type: "accounts"; accounts: Accounts }
+  /** What the receiver has read, for what's new for them (shared/newForYou.ts): after hello, and when it changes. Only to someone who signed in, and only theirs. */
+  | { type: "reads"; reads: Reads; requestId?: string }
   /**
    * The client version the server serves, first on every connection (a hash of index.html; "dev"
    * without a build), and its release. Sent again to everyone once the release becomes known.

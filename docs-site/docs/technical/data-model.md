@@ -519,6 +519,20 @@ interface Account {
 - **Kept:** no emails, tokens or anything else from the provider. A later sign-in only updates the picture.
 - **Sent to clients** as `accounts`: name → provider and picture (`AccountStore.public()`).
 
+**What people have read** is stored by `ReadStore` (`src/server/reads.ts`) in `<DATA_DIR>/reads.json`, by account id:
+
+```ts
+interface Reads {
+  since: string;                    // when this began for them: earlier comments aren't new
+  threads: Record<string, string>;  // thread id → when the last comment they've seen in it was written; at most 1,000 (READS_MAX)
+}
+```
+
+- **What's new isn't stored.** `newFor()` in `src/shared/newForYou.ts` works it out from a thread's comments and these times. A comment is new for Ada when it's later than both, not hers, a robot user's or deleted, and one of: it's in a thread where she or her assistant wrote before it, it has her name after `@` (`peopleMentioned()`), her assistant wrote it, or it starts a thread on her canvas.
+- **Past 1,000 threads,** the one read longest ago goes, and `since` moves up to it (`withRead()`), so it doesn't look new again.
+- **A canvas that's deleted** takes its threads' times along (`ReadStore.forget()`).
+- **A typed name's** are only in the browser (`localStorage`, `canvas-comments:reads`), for the last name used there, and start at the browser's own time.
+
 **Access tokens:** a signed-in person's personal access tokens for the [MCP endpoint](mcp.md#access-tokens) are stored by `TokenStore` (`src/server/tokens.ts`) in `<DATA_DIR>/tokens.json` (written with mode 600):
 
 ```ts

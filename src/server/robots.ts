@@ -1,5 +1,5 @@
 import type { ItemPlacement } from "../shared/canvasItems.js";
-import { LIMITS, type Point, type RemoteCursor } from "../shared/protocol.js";
+import { LIMITS, type Point, type RemoteCursor, ROBOT_MARK } from "../shared/protocol.js";
 import { cleanCursorPoint } from "./cursors.js";
 
 /**
@@ -11,7 +11,7 @@ import { cleanCursorPoint } from "./cursors.js";
  */
 
 /** Marks a robot user's name, before the first name: "🤖 Ada". */
-export const ROBOT_MARK = "🤖";
+export { ROBOT_MARK };
 
 const FIRST_NAMES = [
   "Ada",

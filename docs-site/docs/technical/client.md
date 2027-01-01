@@ -128,6 +128,14 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 - `widgets` is the canvas's widgets, set by `snapshot` and kept up to date by `widget.upsert` and `widget.remove`. `feeds` is a `FeedStore` (`feeds.ts`), outside React state: `feed.snapshot` replaces a feed, `feed.batch` adds to it, and a new canvas `snapshot` clears it. See [Live data](live-data.md#on-the-client).
 - `cursors` is a `CursorStore` filled by the `cursors`, `cursor` and `cursors.move` messages (`moveAll()` applies a batch as one change, so 50 robots re-render the cursor layer once per tick), with AI assistants' labels and, from `items.flash`, the outlines around what they just changed (`flash()`, `getFlashes()`; see [AI assistants](realtime-protocol.md#ai-assistants)); `moveCursor(at)` shares your pointer through that connection's `cursorSender()`. See [Cursors](realtime-protocol.md#cursors).
 
+## What's new for me
+
+`useNews()` (`useNews.ts`) counts each thread's comments that are new for me with `newFor()` (`src/shared/newForYou.ts`, see [Data model](data-model.md#avatars)), again when threads, names or what I've read change. `NewDot` shows it on pins, list entries, the filter that hides it and the button that opens the panel; each says it in words too.
+
+- **What I've read** is a `ReadsHere`, outside React state. For a typed name it's in `localStorage`, shared by the browser's tabs. For someone who signed in it's what this page adds to the server's `reads`, sent as `threads.read`, and again after a lost connection if it didn't arrive.
+- **Reading:** the open thread is marked while it's on the screen (`open`) and the page is visible, so comments that come meanwhile are read too, and those that come to a hidden tab aren't until it's looked at again.
+- **Names after `@`:** `useNames()` in `App.tsx` lists me, who's here and who has commented on the canvas. `NamesContext` gives it to `CommentText` for highlighting, the same list while nobody new comes, so comments don't re-render.
+
 ## Undo and redo
 
 Each person can undo and redo their own changes on a canvas, after [Figma's multiplayer undo](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/). The rules are pure functions in `src/client/undo.ts` (tested in `undo.test.ts`); `useUndo()` in `useUndo.ts` keeps the lists for one canvas page; `UndoButtons.tsx` has the buttons and the notice.

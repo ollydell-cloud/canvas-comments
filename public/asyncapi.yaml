@@ -164,6 +164,7 @@ channels:
       assistantAsk: { $ref: "#/components/messages/assistantAsk" }
       assistantClear: { $ref: "#/components/messages/assistantClear" }
       mentionStop: { $ref: "#/components/messages/mentionStop" }
+      threadsRead: { $ref: "#/components/messages/threadsRead" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -213,6 +214,7 @@ channels:
       presence: { $ref: "#/components/messages/presence" }
       avatars: { $ref: "#/components/messages/avatars" }
       accounts: { $ref: "#/components/messages/accounts" }
+      reads: { $ref: "#/components/messages/reads" }
       typing: { $ref: "#/components/messages/typing" }
       cursors: { $ref: "#/components/messages/cursors" }
       cursor: { $ref: "#/components/messages/cursor" }
@@ -871,6 +873,17 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/mentionStop" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: [{ $ref: "#/channels/socket/messages/ok" }] }
+  receiveThreadsRead:
+    action: receive
+    title: Say which threads you've read (signed in)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/threadsRead" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/reads"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -1139,6 +1152,11 @@ operations:
     title: Signed-in accounts
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/accounts" }]
+  sendReads:
+    action: send
+    title: What you've read (signed in)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/reads" }]
   sendTyping:
     action: send
     title: Who's writing in which thread
@@ -2601,6 +2619,24 @@ components:
           type: { const: mention.stop }
           threadId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    threadsRead:
+      name: threads.read
+      title: threads.read
+      summary: >-
+        Threads the sender has read, kept with their account: only for someone who signed in. Answered with reads, which all
+        their connections get, or ok when nothing changed.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, read]
+        properties:
+          type: { const: threads.read }
+          read:
+            type: object
+            description: Thread id → when the last comment they've seen in it was written.
+            maxProperties: 500
+            additionalProperties: { type: string, format: date-time }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     strokeErase:
       name: stroke.erase
       title: stroke.erase
@@ -3277,6 +3313,24 @@ components:
               properties:
                 provider: { enum: [google, github] }
                 picture: { oneOf: [{ type: string, format: uri }, { type: "null" }], description: An https picture from the provider. }
+    reads:
+      name: reads
+      title: reads
+      summary: >-
+        What the receiver has read, for what's new for them: after hello and when it changes. Only to someone who signed in,
+        and only their own.
+      payload:
+        type: object
+        required: [type, reads]
+        properties:
+          type: { const: reads }
+          reads:
+            type: object
+            required: [since, threads]
+            properties:
+              since: { type: string, format: date-time, description: Comments from before this aren't new. }
+              threads: { type: object, additionalProperties: { type: string, format: date-time } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     typing:
       name: typing
       title: typing (server)

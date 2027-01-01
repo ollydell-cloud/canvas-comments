@@ -6,6 +6,8 @@ import { TypingDots, typingText } from "../typing.js";
 import { NOT_TYPING } from "../typingState.js";
 import { useDragCursor } from "../dragCursor.js";
 import { timeAgo } from "../time.js";
+import { NewDot } from "../NewDot.js";
+import { type News, newLabel } from "../useNews.js";
 
 export interface Draft {
   x: number;
@@ -20,6 +22,8 @@ interface Props {
   selectedId: string | null;
   /** Other people writing, by thread: their pins show a typing bubble. */
   typing: Typing;
+  /** Threads with something new for me: their pins have a dot. */
+  news: News;
   onSelect: (id: string) => void;
   draft: Draft | null;
   onDraftSubmit: (body: string) => boolean;
@@ -54,6 +58,7 @@ export function CommentPins({
   threads,
   selectedId,
   typing,
+  news,
   onSelect,
   draft,
   onDraftSubmit,
@@ -91,6 +96,7 @@ export function CommentPins({
           thread={t}
           selected={t.id === selectedId}
           typing={typing[t.id] ?? NOT_TYPING}
+          fresh={news.get(t.id) ?? 0}
           onSelect={onSelect}
           movable={!disabled && canMoveThread(t, me, owner, readOnly)}
           onMove={onMove}
@@ -134,6 +140,7 @@ const PinAt = memo(function PinAt({
   thread,
   selected,
   typing,
+  fresh,
   onSelect,
   movable,
   onMove,
@@ -141,6 +148,8 @@ const PinAt = memo(function PinAt({
   thread: Thread;
   selected: boolean;
   typing: string[];
+  /** How many comments in it are new for me. */
+  fresh: number;
   onSelect: (id: string) => void;
   movable: boolean;
   onMove: Props["onMove"];
@@ -155,6 +164,7 @@ const PinAt = memo(function PinAt({
         thread={thread}
         selected={selected}
         typing={typing}
+        fresh={fresh}
         onClick={() => {
           preview.hide();
           if (!drag.endedClick()) onSelect(thread.id);
@@ -352,6 +362,7 @@ function Pin({
   thread,
   selected,
   typing,
+  fresh,
   onClick,
   drag,
   preview,
@@ -359,6 +370,7 @@ function Pin({
   thread: Thread;
   selected: boolean;
   typing: string[];
+  fresh: number;
   onClick: () => void;
   drag: Drag;
   preview: Preview["handlers"];
@@ -376,7 +388,7 @@ function Pin({
       type="button"
       data-pin={thread.id}
       onClick={onClick}
-      aria-label={`Open thread. ${summary}${thread.resolved ? ". Resolved" : ""}${typing.length ? `. ${typingText(typing)}` : ""}`}
+      aria-label={`Open thread. ${fresh > 0 ? `${newLabel(fresh)}. ` : ""}${summary}${thread.resolved ? ". Resolved" : ""}${typing.length ? `. ${typingText(typing)}` : ""}`}
       aria-pressed={selected}
       {...drag.handlers}
       {...preview}
@@ -402,6 +414,7 @@ function Pin({
           {replies + 1}
         </span>
       )}
+      {fresh > 0 && <NewDot className="-right-1 -bottom-1" />}
       {typing.length > 0 && (
         <span className="absolute -top-2.5 -left-3 grid h-4 place-items-center rounded-full border border-line bg-card px-1.5 text-accent shadow-sm">
           <TypingDots />
