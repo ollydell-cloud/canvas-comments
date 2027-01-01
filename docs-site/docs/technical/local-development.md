@@ -302,6 +302,8 @@ For every kind of item it checks what they have in common: who's told of a chang
 | `drawings.test.ts` | SVG files as shapes: a hostile one, a hole changed by its points, and one that stays a picture |
 | `drawing.test.ts` | The Highlighter and Eraser, with their sizes, colours and locked lines; shapes; and the Pen: curves, taking back points, and ending a line |
 | `dashboard.test.ts` | Making, renaming, locking, copying and deleting a canvas that someone else has open |
+| `limits.test.ts` | What people see when the server refuses: a new canvas, and a comment, whose words are kept |
+| `layout.test.ts` | That the map and what's at the left of the canvas don't meet, in windows of many heights |
 | `connection.test.ts` | Catching up after the server restarts, and writing a comment on a phone |
 
 - **Helpers** are in `browserkit.ts`. `App.forTests()` starts the server and Chrome; `app.together("Bo", "Eve")` gives a new canvas and a page for each person on it.

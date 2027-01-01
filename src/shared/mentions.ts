@@ -3,11 +3,14 @@ import { isAgentName } from "./protocol.js";
 
 /**
  * Mentions of the built-in assistants in a comment: `@Claude`, `@ChatGPT`, `@Gemini`, `@OpenRouter` or `@Ollama`
- * (AI_PROVIDER_INFO's names), in any case, as a whole word. A comment that mentions one asks that
+ * (AI_PROVIDER_INFO's names, and `@Llama` for Ollama, whose models are mostly called that), in any case, as a whole word. A comment that mentions one asks that
  * assistant to act on its thread (`summonFromComment()` in src/server/index.ts). Shared, so the app
  * highlights exactly what the server answers to.
  */
-const NAMES = new Map(AI_PROVIDERS.map((p) => [AI_PROVIDER_INFO[p].assistant.toLowerCase(), p]));
+const OWN_NAMES = new Map(AI_PROVIDERS.map((p) => [AI_PROVIDER_INFO[p].assistant.toLowerCase(), p]));
+const NAMES = new Map<string, AiProvider>([...OWN_NAMES, ["llama", "ollama"]]);
+/** Every name that asks an assistant, as it's typed after `@`. */
+export const namesOf = (provider: AiProvider): string[] => [...NAMES].flatMap(([name, p]) => (p === provider ? [name] : []));
 
 /**
  * `@` with nothing word-like just before it (so not an email address), then a name with nothing
@@ -23,7 +26,7 @@ const mentions = () => new RegExp(SOURCE, "giu");
 export const mentionReplyName = (provider: AiProvider, owner: string) => `${AI_PROVIDER_INFO[provider].assistant} (for ${owner})`;
 
 // "Claude 2 (for Ada)" too: helpers had such names while an assistant could split a job (DECISIONS.md, 169), and canvases have them saved.
-const REPLY_NAME = new RegExp(`^(?:${[...NAMES.keys()].join("|")})(?: [2-9])? \\(for (.+)\\)$`, "iu");
+const REPLY_NAME = new RegExp(`^(?:${[...OWN_NAMES.keys()].join("|")})(?: [2-9])? \\(for (.+)\\)$`, "iu");
 
 /** Whose assistant a name like "Claude (for Ada)" is: "Ada", or null for any other name. */
 export function mentionReplyOwner(author: string): string | null {

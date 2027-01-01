@@ -66,6 +66,7 @@ export const ThreadCard = memo(function ThreadCard({ thread, me, disabled, send,
           <p className={hint}>This canvas is locked. You can read it, but only {lockedBy} can comment.</p>
         ) : (
           <Composer
+            keepAs={`thread:${thread.id}`}
             placeholder="Add to thread, or ask @Claude…"
             disabled={disabled}
             onTyping={onTyping}
@@ -224,6 +225,7 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
         <div className="mb-1 mt-1.5">
           <Composer
             autoFocus
+            keepAs={`reply:${comment.id}`}
             placeholder={`Reply to ${comment.author}…`}
             disabled={disabled}
             onTyping={ctx.onTyping}

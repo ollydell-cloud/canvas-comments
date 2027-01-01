@@ -7,6 +7,7 @@ describe("mentionedProviders", () => {
     expect(mentionedProviders("Can you help, @chatgpt?")).toEqual(["openai"]);
     expect(mentionedProviders("cc @GEMINI.")).toEqual(["gemini"]);
     expect(mentionedProviders("@openrouter tidy these up")).toEqual(["openrouter"]);
+    expect(mentionedProviders("@llama what's here? @Ollama?")).toEqual(["ollama"]); // as its models are called
   });
 
   it("finds several, each once, in order", () => {

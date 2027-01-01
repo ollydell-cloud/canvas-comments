@@ -104,7 +104,8 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const [prefs, setPrefs] = useState(loadPrefs);
   const [owner, setOwner] = useState<Owner>("anyone");
-  const [creating, setCreating] = useState<CanvasTemplate | null>(null);
+  /** The create form is open. */
+  const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   /** Whose panel is open (PersonPanel): their activity on every canvas. */
   const [person, setPerson] = useState<string | null>(null);
@@ -181,7 +182,7 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
             </header>
 
             <main className="mx-auto flex max-w-6xl flex-col gap-8 p-4 sm:p-6">
-              <TemplateStrip onPick={setCreating} />
+              <TemplateStrip rt={rt} />
 
               <section aria-labelledby="canvases-heading" className="flex flex-col gap-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -190,7 +191,7 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
                   </h2>
                   <div className="flex flex-wrap items-center gap-2">
                     <OpenFileButton disabled={rt.status !== "open"} openCanvas={rt.openCanvas} onOpened={(canvas) => navigate(canvasPath(canvas.id))} />
-                    <button className={btn} onClick={() => setCreating("blank")} aria-haspopup="dialog">
+                    <button className={btn} onClick={() => setCreating(true)} aria-haspopup="dialog">
                       <span aria-hidden="true">+ </span>Create new
                     </button>
                   </div>
@@ -242,7 +243,7 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
               <ReleaseLine />
             </main>
 
-            <CreateDialog template={creating} rt={rt} onClose={() => setCreating(null)} />
+            <CreateDialog open={creating} rt={rt} onClose={() => setCreating(false)} />
             {/* Copying a link: said briefly, in a fixed place that covers nothing important. */}
             <p role="status" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center">
               {notice && <span className="rounded-md bg-fg px-3 py-1.5 text-[13px] text-bg shadow-lg">{notice}</span>}
@@ -325,21 +326,46 @@ function Choice<K extends string>({ label, value, options, onChange }: { label: 
   );
 }
 
-/** The canvas types, each with a picture of its items: choosing one opens the create form. */
-function TemplateStrip({ onPick }: { onPick: (template: CanvasTemplate) => void }) {
+type Realtime = ReturnType<typeof useRealtime>;
+
+/** Makes a canvas and opens it once the server has saved it. `making` is its type meanwhile. A refusal shows as the page's error. */
+function useCreateCanvas(rt: Realtime) {
+  const [making, setMaking] = useState<CanvasTemplate | null>(null);
+  const create = (template: CanvasTemplate, robots = 0) => {
+    if (making) return;
+    const created = rt.createCanvas(NEW_CANVAS_NAME, template, robots);
+    if (!created) return; // not connected, which the page says
+    setMaking(template);
+    rt.clearError();
+    created.then(
+      (canvas) => navigate(canvasPath(canvas.id)),
+      () => setMaking(null),
+    );
+  };
+  return { making, create };
+}
+
+/** The canvas types, each with a picture of its items: choosing one makes a canvas of it. */
+function TemplateStrip({ rt }: { rt: Realtime }) {
+  const { making, create } = useCreateCanvas(rt);
   return (
     <section aria-labelledby="templates-heading" className="rounded-xl bg-fg/[0.04] p-4 sm:p-5">
-      <h2 id="templates-heading" className="mb-3 text-base font-medium">
-        Start a new canvas
-      </h2>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
+        <h2 id="templates-heading" className="text-base font-medium">
+          Start a new canvas
+        </h2>
+        <p role="alert" className="text-[13px] text-danger">
+          {rt.error}
+        </p>
+      </div>
       <ul className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
         {TEMPLATES.map((t) => (
           <li key={t.value} className="shrink-0">
             <button
-              onClick={() => onPick(t.value)}
-              aria-haspopup="dialog"
+              onClick={() => create(t.value)}
+              disabled={making !== null || rt.status !== "open"}
               title={t.description}
-              className="group flex w-36 cursor-pointer flex-col gap-1.5 text-left sm:w-40"
+              className="group flex w-36 cursor-pointer flex-col gap-1.5 text-left disabled:cursor-default disabled:opacity-60 sm:w-40"
             >
               <span
                 aria-hidden="true"
@@ -347,7 +373,7 @@ function TemplateStrip({ onPick }: { onPick: (template: CanvasTemplate) => void 
               >
                 {t.preview ? <img src={t.preview} alt="" className="size-full object-contain p-1" /> : PLUS}
               </span>
-              <span className="truncate text-[13px]">{t.value === "blank" ? "Blank canvas" : t.label}</span>
+              <span className="truncate text-[13px]">{making === t.value ? "Creating…" : t.value === "blank" ? "Blank canvas" : t.label}</span>
             </button>
           </li>
         ))}
@@ -356,10 +382,9 @@ function TemplateStrip({ onPick }: { onPick: (template: CanvasTemplate) => void 
   );
 }
 
-/** The create form, in a dialog: a name, and the type, starting at the one chosen. */
-function CreateDialog({ template, rt, onClose }: { template: CanvasTemplate | null; rt: ReturnType<typeof useRealtime>; onClose: () => void }) {
+/** The create form, in a dialog: the type, and robot users. */
+function CreateDialog({ open, rt, onClose }: { open: boolean; rt: Realtime; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const open = template !== null;
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
@@ -378,8 +403,8 @@ function CreateDialog({ template, rt, onClose }: { template: CanvasTemplate | nu
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      {/* Keyed by the type chosen: each opening starts a fresh form. */}
-      {template && <NewCanvas key={template} initial={template} rt={rt} onCancel={onClose} />}
+      {/* Each opening starts a fresh form. */}
+      {open && <NewCanvas rt={rt} onCancel={onClose} />}
     </dialog>
   );
 }
@@ -400,32 +425,19 @@ export function openCopy(copy: Promise<Canvas> | null): void {
   );
 }
 
-function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: ReturnType<typeof useRealtime>; onCancel: () => void }) {
-  const [template, setTemplate] = useState<CanvasTemplate>(initial);
+function NewCanvas({ rt, onCancel }: { rt: Realtime; onCancel: () => void }) {
+  const [template, setTemplate] = useState<CanvasTemplate>("blank");
   const [withRobots, setWithRobots] = useState(false);
   const [robots, setRobots] = useState<number | "">(3);
-  const [creating, setCreating] = useState(false);
+  const { making, create } = useCreateCanvas(rt);
   const robotsId = useId();
-
-  const create = () => {
-    if (creating) return;
-    const created = rt.createCanvas(NEW_CANVAS_NAME, template, withRobots ? clampRobots(robots) : 0);
-    if (!created) return; // not connected: the line below says so, and the choices are kept
-    setCreating(true);
-    rt.clearError();
-    // Open it once the server has saved it. A refusal is shown below.
-    created.then(
-      (canvas) => navigate(canvasPath(canvas.id)),
-      () => setCreating(false),
-    );
-  };
 
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        create();
+        create(template, withRobots ? clampRobots(robots) : 0);
       }}
     >
       <div className="flex items-center justify-between gap-3">
@@ -453,7 +465,7 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
                   value={t.value}
                   checked={template === t.value}
                   onChange={() => setTemplate(t.value)}
-                  autoFocus={t.value === initial}
+                  autoFocus={t.value === "blank"}
                   className="sr-only"
                 />
                 <span>
@@ -494,13 +506,14 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
           For demos: pretend people who, while anyone has the canvas open, move their pointers around and now and then reply to open comments.
         </p>
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      {/* Always in view, also where the form is taller than the screen: it stays at the bottom while the rest scrolls. */}
+      <div className="sticky -bottom-5 -mx-5 -mb-5 flex flex-wrap items-center justify-end gap-3 border-t border-line bg-card px-5 py-3">
         {/* Reserved line, so an error doesn't move the buttons. */}
         <p role="alert" className="mr-auto min-h-5 text-[13px] text-danger">
           {rt.status !== "open" ? "Not connected. Reconnecting…" : rt.error}
         </p>
-        <button type="submit" className={btn} disabled={creating || rt.status !== "open"}>
-          {creating ? "Creating…" : "Create canvas"}
+        <button type="submit" className={btn} disabled={making !== null || rt.status !== "open"}>
+          {making ? "Creating…" : "Create canvas"}
         </button>
       </div>
     </form>

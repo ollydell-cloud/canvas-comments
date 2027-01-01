@@ -15,7 +15,7 @@ Every comment thread starts at a spot on the canvas, marked with a pin.
 4. **Type your comment** and press **Enter** to post it.
    - For a new line, press **Shift + Enter**.
    - To put the comment somewhere else, click the new spot. The box moves there and keeps what you've typed.
-   - To cancel, press **Escape**. If the canvas moved to show the box, it goes back.
+   - To stop, press **Escape**. What you typed is kept, and is there when you next add a comment on this canvas, until you reload the page or leave the app. If the canvas moved to show the box, it goes back.
    - On a phone or tablet, **Return** on the on-screen keyboard adds a new line: select **Send** to post, or **Cancel** to stop.
 
 ![A new comment box open beside the round vase, with a comment being typed](img/add-comment.jpg)

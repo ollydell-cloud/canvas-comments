@@ -4,6 +4,14 @@ import { addNote, App, gone, isLive, noteWith, polling, shows } from "./browserk
 const app = App.forTests();
 
 describe("the dashboard", () => {
+  it("keeps Create canvas in view on a phone, whose screen is shorter than the form", async () => {
+    const bo = await app.open("Bo", "/dashboard", { viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true });
+    await isLive(bo);
+    await bo.getByRole("button", { name: "Create new" }).tap();
+    const { y, height } = (await bo.getByRole("button", { name: "Create canvas" }).boundingBox())!;
+    expect(y + height).toBeLessThan(700);
+  });
+
   it("makes, renames, locks, copies and deletes a canvas, while someone else has it open", async () => {
     const bo = await app.open("Bo", "/dashboard");
     await isLive(bo);

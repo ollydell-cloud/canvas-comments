@@ -63,6 +63,8 @@ describe("mentionOptions", () => {
 
   it("only offers assistants I have a key for", () => {
     expect(mentionOptions(m, "chat")).toEqual([]);
+    expect(mentionOptions(m, "lla")).toEqual([]);
+    expect(mentionOptions({ ...m, assistants: ["ollama"] }, "lla").map((o) => o.insert)).toEqual(["@Ollama "]);
     expect(mentionOptions(m, "claude")[0]).toMatchObject({ insert: "@Claude ", assistant: "anthropic", detail: "Asks Claude, with your Anthropic key" });
   });
 });

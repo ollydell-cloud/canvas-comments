@@ -39,6 +39,39 @@ describe("a comment", () => {
     await shows(bo.getByText("Yes, it is", { exact: true }));
   });
 
+  it("isn't lost when its box is closed before it's sent, nor is an answer", async () => {
+    const canvasId = await app.server.canvas("Olga");
+    const olga = await app.server.person("Olga", canvasId);
+    for (const body of ["Too dark?", "Too small?"])
+      await olga.ask({ type: "thread.create", body, anchor: { x: body.length * 20, y: 0, objectId: null, zoom: 1 } });
+    const bo = await app.open("Bo", `/c/${canvasId}`);
+    const box = bo.getByRole("dialog", { name: "New comment" }).locator("textarea");
+    const open = () => bo.keyboard.press("c");
+    await shows(pinWith(bo, "Too dark"));
+    await open();
+    await shows(box);
+    await bo.keyboard.type("Could this be");
+    await bo.keyboard.press("Escape");
+    await gone(box);
+    await open();
+    await expect.poll(() => box.inputValue(), polling).toBe("Could this be");
+    await bo.keyboard.type(" bigger?");
+    await bo.keyboard.press("Enter");
+    await shows(pinWith(bo, "Could this be bigger"));
+    await bo.keyboard.press("Escape");
+    await open();
+    await expect.poll(() => box.inputValue(), polling).toBe(""); // it was sent
+    await bo.keyboard.press("Escape");
+
+    const answer = bo.getByPlaceholder(/^Add to thread/);
+    await pinWith(bo, "Too dark").click();
+    await answer.fill("A little");
+    await pinWith(bo, "Too small").click();
+    await expect.poll(() => answer.inputValue(), polling).toBe(""); // another thread's box
+    await pinWith(bo, "Too dark").click();
+    await expect.poll(() => answer.inputValue(), polling).toBe("A little");
+  });
+
   it("stays at its place on the canvas, and as large, when that's zoomed and moved about", async () => {
     const { pages } = await app.together("Bo");
     const [bo] = pages;

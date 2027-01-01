@@ -1112,7 +1112,8 @@ export function InfiniteCanvas({
       </div>
 
       {showMap && (
-        <div className="absolute bottom-[58px] left-4 overflow-hidden rounded-lg border border-line bg-card shadow-sm">
+        // On all but tall windows, beside undo and redo, which reach down to it at the left.
+        <div className="absolute bottom-[58px] left-4 overflow-hidden rounded-lg border border-line bg-card shadow-sm beside-tools:left-[4.5rem]">
           {/* The rectangle is positioned relative to the canvas: both start at the inner top left. */}
           <canvas
             ref={mapRef}
