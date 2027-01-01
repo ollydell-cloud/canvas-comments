@@ -26,6 +26,8 @@ interface Props {
   news: News;
   onSelect: (id: string) => void;
   draft: Draft | null;
+  /** What the new comment's box is called in keptText.ts. */
+  draftKeptAs: string;
   onDraftSubmit: (body: string) => boolean;
   onDraftCancel: () => void;
   disabled: boolean;
@@ -61,6 +63,7 @@ export function CommentPins({
   news,
   onSelect,
   draft,
+  draftKeptAs,
   onDraftSubmit,
   onDraftCancel,
   disabled,
@@ -117,6 +120,7 @@ export function CommentPins({
             >
               <Composer
                 autoFocus
+                keepAs={draftKeptAs}
                 placeholder="Add a comment, or ask @Claude…"
                 disabled={disabled}
                 onSubmit={onDraftSubmit}

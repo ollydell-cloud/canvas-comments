@@ -2,7 +2,7 @@ import { createContext, createElement, type ReactNode, use, useEffect, useState 
 import type { AccessToken, Typing } from "../shared/protocol.js";
 import { AI_PROVIDER_INFO, type AiProvider, type ApiKeyInfo, isKeyedAi } from "../shared/ai.js";
 import type { ClientConfig } from "../shared/config.js";
-import { mentionedProviders } from "../shared/mentions.js";
+import { mentionedProviders, namesOf } from "../shared/mentions.js";
 
 /**
  * What a comment box can offer after `@` on a canvas page, and how to stop an assistant that's
@@ -77,7 +77,7 @@ export function mentionOptions(m: Mentionables, query: string): MentionOption[] 
       .some((w) => w.startsWith(q));
   const assistants = m.assistants
     .map((p) => ({ p, info: AI_PROVIDER_INFO[p] }))
-    .filter(({ info }) => matches(info.assistant))
+    .filter(({ p }) => namesOf(p).some(matches))
     .map(({ p, info }) => ({
       id: `assistant-${p}`,
       label: info.assistant,

@@ -98,7 +98,7 @@ You can have 3 models being made at once, and 20 in a day. Changing your mind wh
 
 ## Ask in a comment
 
-You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT**, **@Gemini** or **@OpenRouter** (or **@Ollama**, if the server has it) in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
+You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT**, **@Gemini** or **@OpenRouter** (or **@Ollama**, or **@Llama**, if the server has it) in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
 
 - **Without typing the name:** select the sparkle in the comment box, or press **Ctrl + I** (**⌘ + I** on a Mac). It puts in the name of an assistant you have a key for, such as **@Claude**. Without a key, it's **@Ollama** if the server has it. If you can't ask any, there's no sparkle.
 - **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.

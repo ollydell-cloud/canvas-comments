@@ -62,6 +62,7 @@ import { useHighlighter } from "./useHighlighter.js";
 import { usePen } from "./usePen.js";
 import { useSelection } from "./useSelection.js";
 import { useUndo } from "./useUndo.js";
+import { keepText } from "./keptText.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
 import {
   AssistantButton,
@@ -1784,6 +1785,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     onError: showError,
   });
 
+  /** The new comment box's name in keptText.ts: each canvas has its own. */
+  const newCommentBox = `new:${canvasId}`;
   const createThread = (body: string) => {
     if (!draft) return false;
     const anchor: Anchor = { objectId: draft.objectId, x: draft.x, y: draft.y, zoom: draft.zoom };
@@ -1796,7 +1799,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         setSelectedId(thread.id);
         if (!pinnedView) setShowComments(true);
       },
-      () => {},
+      // Not saved: the words are there when the box is opened again.
+      () => keepText(newCommentBox, body),
     );
     return true;
   };
@@ -2272,6 +2276,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         news={news}
                         onSelect={selectPin}
                         draft={draft}
+                        draftKeptAs={newCommentBox}
                         onDraftSubmit={createThread}
                         onDraftCancel={cancelDraft}
                         disabled={!connected}

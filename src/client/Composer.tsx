@@ -4,6 +4,7 @@ import { LIMITS } from "../shared/protocol.js";
 import { TOUCH, useMediaQuery } from "./media.js";
 import { AI_PROVIDER_INFO } from "../shared/ai.js";
 import { type MentionOption, askIn, mentionAt, mentionOptions, useMentionables } from "./mentionsContext.js";
+import { keepText, keptText } from "./keptText.js";
 import { SparkIcon } from "./SparkIcon.js";
 import { Tooltip } from "./Tooltip.js";
 import { btn, btnSecondary, field } from "./ui.js";
@@ -17,6 +18,8 @@ interface Props {
   label?: string;
   /** Starting text, e.g. when editing a comment. */
   initialValue?: string;
+  /** The box's name in keptText.ts, such as "reply:<comment id>": closed with words in it, it has them when it's opened again. */
+  keepAs?: string;
   /** What sending does, for the button on touch screens: its label, capitalised. */
   action?: string;
   disabled?: boolean;
@@ -34,6 +37,7 @@ export function Composer({
   placeholder,
   label,
   initialValue = "",
+  keepAs,
   action = "send",
   disabled,
   autoFocus,
@@ -42,7 +46,11 @@ export function Composer({
   cancelButton = true,
   onTyping,
 }: Props) {
-  const [body, setBody] = useState(initialValue);
+  const [body, setBodyOnly] = useState(() => (keepAs && keptText(keepAs)) || initialValue);
+  const setBody = (text: string) => {
+    setBodyOnly(text);
+    if (keepAs) keepText(keepAs, text);
+  };
   const trimmed = body.trim();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const listId = useId();
