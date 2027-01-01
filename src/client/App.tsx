@@ -29,7 +29,7 @@ import { ShortcutsDialog } from "./ShortcutsDialog.js";
 import { CanvasIndex, CanvasName, PageMenuItems, NotFound, StatusLabel, openCopy } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { AccountsContext, Avatar, AvatarContext, fallbackColor } from "./avatar.js";
-import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
+import { COLOR_KEY, NAME_KEY, sharedCanvasName, useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { ClaimOutlines } from "./canvas/ClaimOutlines.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
@@ -155,6 +155,7 @@ export function App() {
   if (!author || (!auth.account && (changing || taken === author))) {
     return (
       <UsernameGate
+        canvasName={!author && route.page === "canvas" ? sharedCanvasName(document.title) : null}
         initialName={author ?? ""}
         initialColor={color}
         providers={auth.providers}

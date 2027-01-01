@@ -6,6 +6,8 @@ import { btn, btnSecondary, field, hint } from "./ui.js";
 import { CloseButton } from "./CloseButton.js";
 
 interface Props {
+  /** The canvas a shared link leads to, which opens next. */
+  canvasName?: string | null;
   initialName?: string;
   initialColor?: string | null;
   onSubmit: (name: string, color: string) => void;
@@ -24,7 +26,7 @@ const ERRORS = {
   "signin-failed": "Signing in didn't work. Try again, or type a name instead.",
 };
 
-export function UsernameGate({ initialName = "", initialColor = null, onSubmit, onCancel, providers = [], error = null, onTaken }: Props) {
+export function UsernameGate({ canvasName = null, initialName = "", initialColor = null, onSubmit, onCancel, providers = [], error = null, onTaken }: Props) {
   const [name, setName] = useState(initialName);
   const [problem, setProblem] = useState<keyof typeof ERRORS | null>(error);
   const [checking, setChecking] = useState(false);
@@ -57,6 +59,12 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
           <h1 className="text-xl font-bold">Canvas Comments</h1>
           {onCancel && <CloseButton label="Keep your current name and colour" tip="Keep your current name" onClick={onCancel} className="-mr-2" />}
         </div>
+
+        {canvasName && (
+          <p className="mb-1">
+            {providers.length > 0 ? "Sign in or choose" : "Choose"} a name to open <strong className="font-semibold wrap-anywhere">{canvasName}</strong>.
+          </p>
+        )}
 
         {problem && (
           <p id={errorId} role="alert" className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[13px] text-danger">

@@ -10,6 +10,7 @@ beforeAll(async () => {
 afterEach(() => {
   ai.answer = () => ({ text: "Done." });
   ai.asked.length = 0;
+  ai.callsTools = true;
 });
 afterAll(() => ai.stop());
 
@@ -45,6 +46,21 @@ describe("a server with an Ollama and no way to sign in", () => {
     expect((await ada.sees("note.upsert")).note).toMatchObject({ text: "From Ollama", createdBy: "Ada" });
     expect(ai.asked[0]!.tools).toContain("add_item");
     expect(ai.asked[0]!.system).toContain("In this thread you are Ollama.");
+  });
+
+  it("marks the item it's asked about as being worked on only when its model can change it", async () => {
+    const ada = await server.person("Ada", await server.canvas("Olga"));
+    for (const [callsTools, marked] of [
+      [true, true],
+      [false, false],
+    ] as const) {
+      ai.callsTools = callsTools;
+      const made = await ada.ask({ type: "note.create", x: 0, y: 0, color: "yellow", text: "Buy milk" });
+      const objectId = made.type === "note.upsert" ? made.note.id : "";
+      const asked = await ada.ask({ type: "thread.create", body: "@Ollama what's this?", anchor: { x: 0, y: 0, objectId, zoom: 1 } });
+      await reply(ada, asked.type === "thread.upsert" ? asked.thread.id : "");
+      expect(ada.messages.some((m) => m.type === "claims" && m.claims.some((c) => c.itemId === objectId))).toBe(marked);
+    }
   });
 
   it("answers a question in the panel, naming the model", async () => {

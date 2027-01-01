@@ -11,7 +11,7 @@ You can have several canvases, each with its own comments. For example, one per 
 
 When you open the app, you see the dashboard (its address ends in `/dashboard`). At the top, **Start a new canvas** shows each kind of canvas with a picture of what's on it. Below it, **Canvases** lists every canvas. Each one shows:
 
-Under the canvases, **Live data widgets** lists every live data feed: select one to watch it on its own page, without a canvas (see [Live data widgets](widgets.md#watch-a-widget-on-its-own-page)).
+Under the canvases, **Live data widgets** shows a few of the live data feeds, and **All widgets** the rest: select one to watch it on its own page, without a canvas (see [Live data widgets](widgets.md#watch-a-widget-on-its-own-page)).
 
 ![The dashboard: canvas types to start from, and a list of canvases with who's online, when each was last active and its owner](img/dashboard.jpg)
 
@@ -203,7 +203,7 @@ Select **⋯** next to the canvas's name, or on the dashboard, then **Share…**
 
 - **On a phone or tablet**, your device's own share options open, so you can send the link with any app, such as Messages, Slack or email.
 - **On a computer**, a window opens with:
-  - **Link**: select **Copy link**, then paste it anywhere. If your browser can share, **Share via…** opens its share options too.
+  - **Link**: select **Copy link**, then paste it anywhere. If your browser can share, **Share via…** opens its share options too. Someone who opens the link for the first time sees the canvas's name, is asked for theirs, and goes straight to it.
   - **Embed**: select **Copy code**, and paste the code into a web page, such as a wiki or blog, to show the canvas there. People viewing it there choose a name first, as they do in the app, and can comment unless the canvas is locked.
 
   Select **×** at the top right or press **Escape** to close it.
