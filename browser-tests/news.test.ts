@@ -85,7 +85,10 @@ it("someone who signed in has read it on their other devices too, and can be nam
   await isLive(bo);
   const eve = await app.server.person("Eve", canvasId);
   await start(eve, "Hello", 300);
+  await shows(pinWith(bo, "Hello"));
+  await shows(bo.getByText("3 online"));
   eve.leave();
+  await shows(bo.getByText("2 online"));
   // Eve has gone, but can still be named.
   await bo.keyboard.press("c");
   await bo.mouse.click(500, 400);
