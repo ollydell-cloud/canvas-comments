@@ -1,4 +1,4 @@
-import { type Reads, withRead } from "../shared/newForYou.js";
+import { type Reads, READS_MAX, withRead } from "../shared/newForYou.js";
 import { LIMITS, type Thread } from "../shared/protocol.js";
 import { textFileFor, type TextFile } from "./persistence.js";
 import { UserError } from "./threads.js";
@@ -71,6 +71,16 @@ export class ReadStore {
   flush(): Promise<void> {
     return this.writing;
   }
+}
+
+/** What someone who only typed a name has read, as their browser has it: used to count what's new for them, and never kept. */
+export function cleanReads(value: unknown): Reads {
+  const { since, threads } = (typeof value === "object" && value !== null ? value : {}) as Partial<Reads>;
+  const isList = typeof threads === "object" && threads !== null && !Array.isArray(threads);
+  if (typeof since !== "string" || !isList) throw new UserError("Invalid list of threads.");
+  const entries = Object.entries(threads);
+  if (entries.length > READS_MAX || !entries.every(([, at]) => typeof at === "string")) throw new UserError("Invalid list of threads.");
+  return { since, threads: Object.fromEntries(entries) };
 }
 
 /** Which threads someone says they've read, up to when: only ones there are, and never past their last comment. */

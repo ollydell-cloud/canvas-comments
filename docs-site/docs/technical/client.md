@@ -134,7 +134,9 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 
 - **What I've read** is a `ReadsHere`, outside React state. For a typed name it's in `localStorage`, shared by the browser's tabs. For someone who signed in it's what this page adds to the server's `reads`, sent as `threads.read`, and again after a lost connection if it didn't arrive.
 - **Reading:** the open thread is marked while it's on the screen (`open`) and the page is visible, so comments that come meanwhile are read too, and those that come to a hidden tab aren't until it's looked at again.
-- **Names after `@`:** `useNames()` in `App.tsx` lists me, who's here and who has commented on the canvas. `NamesContext` gives it to `CommentText` for highlighting, the same list while nobody new comes, so comments don't re-render.
+- **On the dashboard** the server counts, as it has every thread: `useNewsByCanvas()` sends `news.watch`, with what's read for a typed name, again when another tab reads something, and after each connection. The answers are `rt.news`. `NewCount` lies over each picture's corner, so nothing moves.
+- **The tab's title** starts with the number (`titleWith()`): "(2) Shape study · Canvas Comments".
+- **Names after `@`:** `useNames()` in `App.tsx` lists me, who's here and who has commented on the canvas (`namesOn()`, which the server uses too). `NamesContext` gives it to `CommentText` for highlighting, the same list while nobody new comes, so comments don't re-render.
 
 ## Undo and redo
 

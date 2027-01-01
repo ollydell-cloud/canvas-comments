@@ -1,5 +1,5 @@
-import { mentionReplyOwner, peopleMentioned } from "./mentions.js";
-import { agentNameFor, type Comment, ROBOT_MARK, type Thread } from "./protocol.js";
+import { isAssistantName, mentionReplyOwner, peopleMentioned } from "./mentions.js";
+import { agentNameFor, type Canvas, type Comment, ROBOT_MARK, type Thread } from "./protocol.js";
 
 /**
  * What's new for one person: which comments of a thread are for them and written since they last read it. Worked out from the
@@ -33,6 +33,38 @@ export function newFor(me: string, thread: Thread, owner: string | null, names: 
     if (c.createdAt <= seen || c.deleted || c.author === me || c.author.startsWith(`${ROBOT_MARK} `)) return false;
     return answersMe || wasMine || (i === 0 && owner === me) || peopleMentioned(c.body, names).includes(me);
   });
+}
+
+/** Everyone a mention on a canvas can mean: who has commented there, who's there now, and `me`. Sorted. */
+export function namesOn(threads: readonly Thread[], online: readonly string[], me: string): string[] {
+  const authors = threads.flatMap((t) => t.comments.filter((c) => !c.deleted).map((c) => c.author));
+  return [...new Set([me, ...online, ...authors])].filter((name) => !isAssistantName(name) && !name.startsWith(`${ROBOT_MARK} `)).sort();
+}
+
+/** How many comments on each canvas are new for `me`, those with any: for the dashboard. */
+export function newByCanvas(
+  me: string,
+  canvases: readonly Pick<Canvas, "id" | "createdBy">[],
+  threads: readonly Thread[],
+  online: ReadonlyMap<string, readonly string[]>,
+  reads: Reads,
+): Record<string, number> {
+  const onCanvas = new Map<string, Thread[]>();
+  for (const t of threads) {
+    const here = onCanvas.get(t.canvasId);
+    if (here) here.push(t);
+    else onCanvas.set(t.canvasId, [t]);
+  }
+  const found: Record<string, number> = {};
+  for (const { id, createdBy } of canvases) {
+    const here = onCanvas.get(id) ?? [];
+    const changed = here.filter((t) => t.updatedAt > reads.since);
+    if (changed.length === 0) continue;
+    const names = namesOn(here, online.get(id) ?? [], me);
+    const count = changed.reduce((n, t) => n + newFor(me, t, createdBy, names, reads).length, 0);
+    if (count > 0) found[id] = count;
+  }
+  return found;
 }
 
 /** When a thread's last comment was written: what reading it now takes in. */

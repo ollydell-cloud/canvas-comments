@@ -46,14 +46,16 @@ A **blue dot** marks a thread with something new for you: on its pin, and at its
 
 The dot goes away when you open the thread. While a thread is open, new comments in it count as read. To clear every dot on a canvas at once, select **⋯** next to its name, then **Mark all as read**. It's only there when something is new.
 
+**On the dashboard,** a blue number on a canvas's picture says how many new comments are waiting for you there. The browser's tab shows a number in front of its name too, such as **(2) Dashboard**: for all canvases on the dashboard, and for the one you're on elsewhere.
+
 If the thread is where you can't see it, the dot is on what shows it: the **Resolved** or **Open** tab, or the **Comments** button.
 
 - **Only you see your dots.** Nobody is told what you have or haven't read.
 - **Signed in,** it's the same on all your devices. If you only typed a name, it's kept in the browser you're using, and forgotten when you sign out or change your name.
-- **It starts the first time you open a canvas** with this name, so older comments aren't marked.
+- **It starts the first time you open the app** with this name, so older comments aren't marked.
 - **To name someone,** type **@** in a comment box and choose them from the list. It has the people on the canvas now, then those who have commented there before. Editing a comment to add a name doesn't mark it for them.
 - **Your own agent,** such as Claude Code or Cursor, writes comments in your name, so what it answers isn't marked.
-- There are no emails or phone notifications: look at the canvas to see what's new.
+- There are no emails or phone notifications: look at the dashboard to see what's new.
 
 ## Filter: Open, Resolved, All
 

@@ -293,7 +293,7 @@ For every kind of item it checks what they have in common: who's told of a chang
 | File | What it tests |
 |---|---|
 | `comments.test.ts` | Starting, answering, liking, resolving and deleting a comment, who's typing, and pins as the canvas is zoomed and moved |
-| `news.test.ts` | What's new for someone: answers, names after `@` and resolved threads, until they're read, after a reload, and on another device |
+| `news.test.ts` | What's new for someone: answers, names after `@` and resolved threads, until they're read, after a reload, on another device and on the dashboard |
 | `items.test.ts` | Sticky notes, checklists, several items at once, undo and redo with the keys, Layers |
 | `selection.test.ts` | Selecting one item of any kind, or several, and what lets go of them |
 | `clipboard.test.ts` | Copying and pasting every kind, a frame with what's in it, onto another canvas, and what comes from other apps or is dropped as a file |

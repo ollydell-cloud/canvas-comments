@@ -94,6 +94,8 @@ export interface Realtime {
   accounts: Accounts;
   /** What I've read, for someone who signed in: null until the server has said, and for a typed name. */
   reads: Reads | null;
+  /** On the dashboard: how many comments on each canvas are new for me, by canvas id (useNewsByCanvas()). */
+  news: Readonly<Record<string, number>>;
   /** Who is writing in which thread, everyone included. */
   typing: Typing;
   /** Assistants waiting for their turn in each thread, next first. */
@@ -303,6 +305,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [avatars, setAvatars] = useState<Avatars>({});
   const [accounts, setAccounts] = useState<Accounts>({});
   const [reads, setReads] = useState<Reads | null>(null);
+  const [news, setNews] = useState<Readonly<Record<string, number>>>({});
   const [typing, setTyping] = useState<Typing>({});
   const [undoable, setUndoable] = useState<ReadonlySet<string>>(NONE);
   const [claims, setClaims] = useState<readonly ItemClaim[]>([]);
@@ -721,6 +724,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "accounts":
             setAccounts(msg.accounts);
             break;
+          case "news":
+            setNews(msg.news);
+            break;
           case "reads":
             setReads(msg.reads);
             break;
@@ -934,6 +940,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     avatars,
     accounts,
     reads,
+    news,
     typing,
     turnsWaiting,
     claims,

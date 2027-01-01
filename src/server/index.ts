@@ -174,7 +174,8 @@ import {
   withLinks,
 } from "../shared/components.js";
 import { handleItemMessage, isItemMessage, type ItemServer } from "./itemMessages.js";
-import { cleanRead, ReadStore } from "./reads.js";
+import { cleanRead, cleanReads, ReadStore } from "./reads.js";
+import { newByCanvas, type Reads } from "../shared/newForYou.js";
 import { aboutThread, handleThreadMessage, isThreadMessage, type ThreadServer } from "./threadMessages.js";
 import { InTurn } from "./inTurn.js";
 import { ModelJobs } from "./modelJobs.js";
@@ -1125,6 +1126,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "threads.read": "actions", // one for all of **Mark all as read**, and none for a thread with nothing new
   "assistant.ask": "actions",
   "feed.watch": "actions",
+  "news.watch": "actions",
 };
 const authors = new Map<WebSocket, string>();
 /** Connections whose cookie carries a valid session: their name is the account's. */
@@ -1164,6 +1166,40 @@ function broadcastCanvases(): void {
   if ([...rooms.values()].includes(null)) {
     broadcast({ type: "canvases", canvases: summaries() }, null);
   }
+  newsChanged();
+}
+
+/** Who's on the index and wants to know what's new for them (news.watch): what they've read, null for an account's, and what they were last sent. */
+const newsWatchers = new Map<WebSocket, { reads: Reads | null; sent: string }>();
+let newsTimer: NodeJS.Timeout | null = null;
+
+/** Tells them, if it changed. Many changes at once, such as people coming and going, are counted once. */
+function newsChanged(): void {
+  if (newsWatchers.size === 0) return;
+  newsTimer ??= setTimeout(() => {
+    newsTimer = null;
+    const online = onlineByCanvas();
+    for (const ws of newsWatchers.keys()) sendNews(ws, online);
+  }, NEWS_WAIT_MS);
+}
+const NEWS_WAIT_MS = 50;
+
+function sendNews(ws: WebSocket, online = onlineByCanvas(), requestId?: string): void {
+  const watcher = newsWatchers.get(ws);
+  const author = authors.get(ws);
+  const reading = watcher && (watcher.reads ?? readsOf(ws));
+  if (!author || !reading) return;
+  const news = newByCanvas(author, canvases.list(), store.list(), online, reading);
+  const sent = JSON.stringify(news);
+  if (sent === watcher.sent && !requestId) return;
+  watcher.sent = sent;
+  send(ws, { type: "news", news, ...(requestId && { requestId }) });
+}
+
+/** What someone who signed in has read. */
+function readsOf(ws: WebSocket): Reads | null {
+  const account = signedIn.get(ws);
+  return account ? reads.of(account.id) : null;
 }
 
 /**
@@ -4424,6 +4460,7 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       send(ws, { type: "error", message: "That canvas doesn't exist.", code: "canvas-not-found" });
       return;
     }
+    newsWatchers.delete(ws); // asked again on the index
     rooms.set(ws, canvas?.id ?? null);
     if (color && avatars.set(author, color)) broadcast({ type: "avatars", avatars: avatars.all() }, "everyone");
     else send(ws, { type: "avatars", avatars: avatars.all() });
@@ -4633,9 +4670,15 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       if (!account) throw new UserError("What you've read is kept with your account: sign in first.");
       const read = cleanRead(msg.read, (id) => store.get(id));
       if (!reads.read(account.id, read)) return;
+      newsChanged();
       const now: ServerMessage = { type: "reads", reads: reads.of(account.id) };
       for (const [client, { id }] of signedIn) if (id === account.id && client !== ws) send(client, now);
       return send(ws, { ...now, requestId: to.requestId });
+    }
+    case "news.watch": {
+      if (rooms.get(ws) !== null) throw new UserError("Open the dashboard first.");
+      newsWatchers.set(ws, { reads: signedIn.has(ws) ? null : cleanReads(msg.reads), sent: "" });
+      return sendNews(ws, undefined, to.requestId);
     }
     case "cursor":
       // Shown on read-only (locked) canvases too: it's presence, not a change.
@@ -4707,6 +4750,7 @@ wss.on("connection", (ws, req) => {
     rooms.delete(ws);
     if (watching.delete(ws)) syncFeeds();
     signedIn.delete(ws);
+    newsWatchers.delete(ws);
     if (authors.delete(ws) && canvasId) broadcastPresence(canvasId);
   });
 });

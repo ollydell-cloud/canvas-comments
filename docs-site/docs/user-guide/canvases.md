@@ -16,6 +16,7 @@ Under the canvases, **Live data widgets** lists every live data feed: select one
 ![The dashboard: canvas types to start from, and a list of canvases with who's online, when each was last active and its owner](img/dashboard.jpg)
 
 - **A small picture** of what's on the canvas: its items, without the comments. A blank canvas shows its empty grid.
+- **A blue number** on the picture, if comments there are [new for you](finding-and-resolving.md#whats-new-for-you).
 - **Its name**, and what it started with, such as **Shape study** or **Solar system**. A locked canvas also says **Locked**.
 - **How many comments** it has: open threads and all threads.
 - **Online users**: the avatars of the people who have that canvas open now. This updates live as people open and leave canvases.

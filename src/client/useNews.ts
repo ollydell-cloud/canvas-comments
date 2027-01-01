@@ -127,5 +127,17 @@ export function useNews({ me, signedIn, onServer, threads, owner, names, open, n
   return { news, markAllRead };
 }
 
+/** On the dashboard: has the server count what's new for me on each canvas, and keep doing so. It answers with `rt.news`. */
+export function useNewsByCanvas(me: string, signedIn: boolean, connected: boolean, notify: (msg: ClientMessage) => void): void {
+  const [store] = useState(() => new ReadsHere(signedIn ? null : me));
+  const here = useSyncExternalStore(store.subscribe, store.get); // changes when another tab reads something
+  useEffect(() => {
+    if (connected) notify({ type: "news.watch", ...(!signedIn && { reads: here }) });
+  }, [connected, signedIn, here, notify]);
+}
+
+/** A page's title, with how much is new in front: "(2) Shape study". */
+export const titleWith = (n: number, title: string) => (n > 0 ? `(${n}) ${title}` : title);
+
 /** "2 new comments", for what a dot says without words. */
 export const newLabel = (n: number) => `${n} new ${n === 1 ? "comment" : "comments"}`;

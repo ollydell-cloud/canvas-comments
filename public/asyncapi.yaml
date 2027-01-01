@@ -165,6 +165,7 @@ channels:
       assistantClear: { $ref: "#/components/messages/assistantClear" }
       mentionStop: { $ref: "#/components/messages/mentionStop" }
       threadsRead: { $ref: "#/components/messages/threadsRead" }
+      newsWatch: { $ref: "#/components/messages/newsWatch" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -215,6 +216,7 @@ channels:
       avatars: { $ref: "#/components/messages/avatars" }
       accounts: { $ref: "#/components/messages/accounts" }
       reads: { $ref: "#/components/messages/reads" }
+      news: { $ref: "#/components/messages/news" }
       typing: { $ref: "#/components/messages/typing" }
       cursors: { $ref: "#/components/messages/cursors" }
       cursor: { $ref: "#/components/messages/cursor" }
@@ -884,6 +886,16 @@ operations:
         - $ref: "#/channels/socket/messages/reads"
         - $ref: "#/channels/socket/messages/ok"
         - $ref: "#/channels/socket/messages/error"
+  receiveNewsWatch:
+    action: receive
+    title: Ask what's new for you on each canvas (on the index)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/newsWatch" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/news"
+        - $ref: "#/channels/socket/messages/error"
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -1152,6 +1164,11 @@ operations:
     title: Signed-in accounts
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/accounts" }]
+  sendNews:
+    action: send
+    title: What's new for you on each canvas
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/news" }]
   sendReads:
     action: send
     title: What you've read (signed in)
@@ -2619,6 +2636,25 @@ components:
           type: { const: mention.stop }
           threadId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    newsWatch:
+      name: news.watch
+      title: news.watch
+      summary: >-
+        On the index: how many comments on each canvas are new for the sender, now and when it changes. With a typed name, reads is
+        what they've read; for someone who signed in the server knows, and ignores it. Answered with news.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type]
+        properties:
+          type: { const: news.watch }
+          reads:
+            type: object
+            required: [since, threads]
+            properties:
+              since: { type: string, format: date-time }
+              threads: { type: object, maxProperties: 1000, additionalProperties: { type: string, format: date-time } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     threadsRead:
       name: threads.read
       title: threads.read
@@ -3313,6 +3349,17 @@ components:
               properties:
                 provider: { enum: [google, github] }
                 picture: { oneOf: [{ type: string, format: uri }, { type: "null" }], description: An https picture from the provider. }
+    news:
+      name: news
+      title: news
+      summary: How many comments are new for the receiver, by canvas id, only those with any. After news.watch, and when it changes.
+      payload:
+        type: object
+        required: [type, news]
+        properties:
+          type: { const: news }
+          news: { type: object, additionalProperties: { type: integer, minimum: 1 } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     reads:
       name: reads
       title: reads

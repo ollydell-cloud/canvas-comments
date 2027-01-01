@@ -32,7 +32,7 @@ sidebar_label: Project structure
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
 │   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini, @OpenRouter, @Ollama): mentionedProviders() for the server, mentionParts() for highlighting; and of people: peopleMentioned()
-│   │   ├── newForYou.ts       What's new for someone: newFor(), and what they've read (Reads); newForYou.test.ts beside it
+│   │   ├── newForYou.ts       What's new for someone: newFor(), newByCanvas() for the dashboard, and what they've read (Reads); newForYou.test.ts beside it
 │   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
@@ -286,7 +286,7 @@ sidebar_label: Project structure
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
 │       ├── playback.ts        Playback order and position (pure functions)
-│       ├── useNews.ts         What's new for me on a canvas, and marking it read: useNews(), ReadsHere
+│       ├── useNews.ts         What's new for me on a canvas, and marking it read: useNews(), ReadsHere; on the dashboard: useNewsByCanvas()
 │       ├── NewDot.tsx         The blue dot on what has something new for me
 │       ├── newArrivals.ts     Holds other people's new threads back from the list (the "N new comments" button)
 │       ├── newArrivals.test.ts  Tests for which threads are held back

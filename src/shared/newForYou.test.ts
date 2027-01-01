@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newFor, READS_MAX, type Reads, readTo, withRead } from "./newForYou.js";
+import { namesOn, newByCanvas, newFor, READS_MAX, type Reads, readTo, withRead } from "./newForYou.js";
 import type { Comment, Thread } from "./protocol.js";
 
 const at = (minute: number) => `2027-01-01T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -56,6 +56,35 @@ describe("what's new for someone", () => {
     expect(found(t, { reads: since(0, { t: at(3) }) })).toEqual(["3"]);
     expect(found(t, { reads: since(0, { t: readTo(t) }) })).toEqual([]);
     expect(found(t, { reads: since(3, { t: at(1) }) })).toEqual(["3"]);
+  });
+});
+
+describe("what's new on each canvas", () => {
+  const on = (canvasId: string, id: string, ...comments: Parameters<typeof thread>): Thread => ({ ...thread(...comments), id, canvasId });
+  const canvases = [
+    { id: "a", createdBy: "Ada" },
+    { id: "b", createdBy: "Bo" },
+    { id: "c", createdBy: null },
+  ];
+  const threads = [
+    on("a", "1", ["Bo"]),
+    on("a", "2", ["Ada"], ["Eve"], ["Bo"]),
+    on("b", "3", ["Bo"]),
+    on("c", "4", ["Eve", "Hi @Ada Lovelace"]),
+    on("gone", "5", ["Bo", "@Ada"]),
+  ];
+
+  it("is added up, without canvases that have nothing", () => {
+    expect(newByCanvas("Ada", canvases, threads, new Map(), since(0))).toEqual({ a: 3, c: 1 });
+    expect(newByCanvas("Ada", canvases, threads, new Map(), since(0, { 1: at(1), 2: at(2) }))).toEqual({ a: 1, c: 1 });
+    expect(newByCanvas("Ada", canvases, threads, new Map(), since(3))).toEqual({});
+  });
+
+  it("knows a longer name by who's there, as the canvas does", () => {
+    expect(newByCanvas("Ada", canvases, threads, new Map([["c", ["Ada Lovelace"]]]), since(0))).toEqual({ a: 3 });
+    expect(namesOn([on("c", "4", ["Eve"], ["🤖 Bo"], ["Claude (for Ada)"], { author: "Gone", deleted: true })], ["✨ Ada's assistant", "Cleo"], "Ada")).toEqual(
+      ["Ada", "Cleo", "Eve"],
+    );
   });
 });
 
