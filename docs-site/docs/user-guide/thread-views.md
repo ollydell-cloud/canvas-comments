@@ -10,7 +10,7 @@ You can choose where a thread opens when you select it:
 - **Panel**: in the comments panel on the right. This is the default.
 - **Pinned**: in a card right next to its pin on the canvas, so you can read the conversation and see what it's about at the same time.
 
-Switch with **Threads in: Panel / Pinned** at the top of the page. Your choice is remembered in this browser.
+Switch in the canvas's **⋯** menu, next to its name: **Open threads by their pins**, or **Open threads in the panel**. Your choice is remembered in this browser.
 
 ## Pinned threads
 
@@ -37,7 +37,7 @@ Switch back to **Panel** to get the full panel and the **Hide comments** button 
 
 ## Small screens
 
-On narrow screens, such as phones, threads always open in the panel, and the switch isn't shown. With a phone on its side you can choose, in the canvas's **⋯** menu: **Open threads by their pins** or **Open threads in the panel**. The panel covers the canvas while it's open:
+On narrow screens, such as phones, threads always open in the panel, and the menu doesn't offer it. With a phone on its side it does. The panel covers the canvas while it's open:
 
 - Select **Comments**, at the bottom right of the canvas, to open it. The number beside it is how many threads are open.
 - Select **×** at its top right to close it and get back to the canvas.

@@ -303,6 +303,7 @@ For every kind of item it checks what they have in common: who's told of a chang
 | `drawing.test.ts` | The Highlighter and Eraser, with their sizes, colours and locked lines; shapes; and the Pen: curves, taking back points, and ending a line |
 | `dashboard.test.ts` | Making, renaming, locking, copying and deleting a canvas that someone else has open |
 | `limits.test.ts` | What people see when the server refuses: a new canvas, a comment, whose words are kept, and a page that connects after too many others |
+| `start.test.ts` | Where to begin on an empty canvas, and the page's part of the canvas's ⋯ menu |
 | `layout.test.ts` | That the map and what's at the left of the canvas don't meet, in windows of many heights |
 | `connection.test.ts` | Catching up after the server restarts, and writing a comment on a phone |
 

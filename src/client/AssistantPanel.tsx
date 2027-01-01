@@ -17,6 +17,8 @@ export interface Asking {
   signedIn: boolean;
   /** Who they can ask: those they have a key for, and Ollama; null until known. */
   providers: readonly AiProvider[] | null;
+  /** They have a key for Tripo, so the services they ask with a key can make 3D models. */
+  makesModels: boolean;
 }
 
 interface Props {
@@ -157,7 +159,13 @@ export const AssistantPanel = memo(function AssistantPanel({ open, assistants, r
           </select>
         </div>
       )}
-      <Conversation key={current?.id ?? "new"} messages={current?.messages ?? NO_MESSAGES} pending={current?.pending ?? null} name={name} />
+      <Conversation
+        key={current?.id ?? "new"}
+        messages={current?.messages ?? NO_MESSAGES}
+        pending={current?.pending ?? null}
+        name={name}
+        makesModels={asking.makesModels && provider !== "ollama"}
+      />
       <Composer
         provider={provider}
         pending={!!current?.pending}
@@ -175,7 +183,17 @@ export const AssistantPanel = memo(function AssistantPanel({ open, assistants, r
 const NO_MESSAGES: AssistantMessage[] = [];
 
 /** The conversation, newest at the bottom, kept scrolled to the bottom while you're there. */
-function Conversation({ messages, pending: waiting, name }: { messages: readonly AssistantMessage[]; pending: Assistant["pending"]; name: string }) {
+function Conversation({
+  messages,
+  pending: waiting,
+  name,
+  makesModels,
+}: {
+  messages: readonly AssistantMessage[];
+  pending: Assistant["pending"];
+  name: string;
+  makesModels: boolean;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const last = messages.at(-1)?.id;
@@ -200,7 +218,10 @@ function Conversation({ messages, pending: waiting, name }: { messages: readonly
       {messages.length === 0 && !pending ? (
         <div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center text-muted">
           <p className="font-medium text-fg">Ask {name} about this canvas</p>
-          <p className="text-xs">Such as “What did we decide?”, “Summarise the notes” or “Make a 3D model of an elephant-shaped teapot”.</p>
+          <p className="text-xs">
+            Such as “What did we decide?”, “Summarise the notes” or{" "}
+            {makesModels ? "“Make a 3D model of an elephant-shaped teapot”" : "“Which questions are still open?”"}.
+          </p>
           <p className="text-xs">Everyone here sees the conversation.</p>
         </div>
       ) : (

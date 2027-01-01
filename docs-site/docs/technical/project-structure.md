@@ -262,6 +262,7 @@ sidebar_label: Project structure
 │       ├── mentionsContext.test.ts Tests for finding the @ being typed and the choices
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
+│       ├── StartHere.tsx      On an empty canvas: three ways to begin
 │       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right
 │       ├── ModelBrowser.tsx   The 3D model library: search, categories and a picture of each model
 │       ├── ColourChoice.tsx   A choice of colours in the shape editor: named ones, ordinary ones, any; and Name this colour

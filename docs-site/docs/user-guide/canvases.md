@@ -159,7 +159,7 @@ The canvas and all its comments are deleted for everyone. If you were on the can
 
 ## See a canvas's history
 
-Select **History** at the top of a canvas. A panel opens on the right with everything that has happened on the canvas, newest first, grouped by day:
+On a canvas, select **⋯** next to its name, then **History**. A panel opens on the right with everything that has happened on the canvas, newest first, grouped by day:
 
 ![The History panel beside the canvas, listing who started and replied to each thread](img/history.jpg)
 
