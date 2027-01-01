@@ -339,6 +339,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     let lostAt: number | null = null;
     const requests = waiting.current; // the same Map for the hook's lifetime
     let retry: ReturnType<typeof setTimeout> | undefined;
+    /** Waits to say hello again on a connection whose hello came too soon. */
+    let helloAgain: ReturnType<typeof setTimeout> | undefined;
     let current: { ws: WebSocket; live: Liveness | null; opened: boolean; synced: boolean; openTimer: ReturnType<typeof setTimeout> } | null = null;
     const settle = (requestId: string, answer: Answer) => {
       requests.get(requestId)?.resolve(answer);
@@ -371,6 +373,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
       current = null;
       live?.stop();
       clearTimeout(openTimer);
+      clearTimeout(helloAgain);
       if (socket.current === ws) socket.current = null;
       // Request ids belong to one connection: answers to this one's requests won't come.
       abandon(requests, "The connection was lost before the server answered. Check whether your change was saved.");
@@ -401,6 +404,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
       attempt = 0;
       failedSyncs = 0;
       setNeedsReload(false);
+      if (helloAgain !== undefined) setError(null); // what else was refused before it's over too
+      helloAgain = undefined;
       setStatus("open");
       if (lostAt !== null) {
         const at = Date.now();
@@ -422,6 +427,11 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "cursor", at } satisfies ClientMessage));
       }, LIMITS.cursorIntervalMs);
 
+      const sayHello = () => {
+        ws.send(JSON.stringify({ type: "hello", author, color, ...(canvasId !== null && { canvasId }) } satisfies ClientMessage));
+        if (watchFeed !== null) ws.send(JSON.stringify({ type: "feed.watch", feedId: watchFeed } satisfies ClientMessage));
+      };
+
       ws.onopen = () => {
         if (current?.ws !== ws) return;
         clearTimeout(current.openTimer);
@@ -431,8 +441,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           () => drop(ws),
         );
         current.live.start();
-        ws.send(JSON.stringify({ type: "hello", author, color, ...(canvasId !== null && { canvasId }) } satisfies ClientMessage));
-        if (watchFeed !== null) ws.send(JSON.stringify({ type: "feed.watch", feedId: watchFeed } satisfies ClientMessage));
+        sayHello();
       };
 
       /** Adds or changes items of any kinds and takes others away: one update of each list it's about, however many. */
@@ -761,6 +770,12 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             }
             if (msg.code === "canvas-not-found") {
               setNotFound(true); // the page says so; no banner
+              break;
+            }
+            if (msg.code === "hello-too-soon") {
+              // Many pages opened at once from here. It's still connecting, as the page says: no error.
+              clearTimeout(helloAgain);
+              helloAgain = setTimeout(() => current?.ws === ws && ws.readyState === WebSocket.OPEN && sayHello(), retryDelay(attempt++));
               break;
             }
             setError(msg.message);

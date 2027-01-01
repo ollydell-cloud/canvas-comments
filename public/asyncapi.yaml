@@ -3493,7 +3493,7 @@ components:
           type: { const: error }
           message: { type: string, examples: ["You're doing that too quickly. Try again in 4 s."] }
           requestId: { $ref: "#/components/schemas/RequestId" }
-          code: { type: string, enum: [canvas-not-found], description: Errors the client acts on beyond showing the message. }
+          code: { type: string, enum: [canvas-not-found, hello-too-soon], description: Errors the client acts on beyond showing the message. }
 
   schemas:
     Id: { type: string, minLength: 1, maxLength: 128, description: A thread, comment, canvas or item id (a UUID; the default canvas is "demo", and a canvas's starting checklists keep their places' ids, such as "sign-off"). }

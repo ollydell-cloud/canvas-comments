@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { WebSocket } from "ws";
 import { App, gone, isLive, pinWith, polling, shows } from "./browserkit.js";
 
 // What people see when the server refuses because of its limits. Its own file, for a server of its own.
@@ -47,4 +48,19 @@ it("a comment the server refuses is there when its box is opened again", async (
   await gone(box);
   await bo.keyboard.press("c");
   await expect.poll(() => box.inputValue(), polling).toBe("Could this be bigger?");
+});
+
+it("a page opened after too many others connects by itself, as soon as it may", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  // From the same address as the browser, more than an address may do in a minute.
+  const others = new WebSocket(`${app.server.url.replace("http", "ws")}/ws`);
+  await new Promise((open) => others.once("open", open));
+  const refused = new Promise<void>((done) => others.on("message", (m) => String(m).includes("too quickly") && done()));
+  for (let i = 0; i < 40; i++) others.send(JSON.stringify({ type: "hello", author: "Cleo", color: "#3a5bd9" }));
+  await refused;
+  others.close();
+  const bo = await app.open("Bo", `/c/${canvasId}`);
+  await shows(bo.getByText("Loading canvas…"));
+  await isLive(bo);
+  await gone(bo.getByText(/too quickly/));
 });
