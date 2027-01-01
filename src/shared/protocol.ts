@@ -2225,4 +2225,4 @@ export type ServerMessage =
    */
   | { type: "ok"; requestId: string }
   /** `code` marks errors the client acts on, beyond showing the message. */
-  | { type: "error"; message: string; requestId?: string; code?: "canvas-not-found" };
+  | { type: "error"; message: string; requestId?: string; code?: "canvas-not-found" | "hello-too-soon" };

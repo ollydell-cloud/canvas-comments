@@ -4722,7 +4722,9 @@ wss.on("connection", (ws, req) => {
     if (!allowed.ok) {
       if (kind === "cursors") return; // a signal: drop it rather than show an error
       const what = kind === "threads" ? "adding comments to new spots" : kind === "canvases" ? "creating canvases" : "doing that";
-      return fail(`You're ${what} too quickly. Try again in ${allowed.retryAfterS} s.`);
+      const message = `You're ${what} too quickly. Try again in ${allowed.retryAfterS} s.`;
+      // Nothing works without a hello, so the client tries this one again by itself.
+      return msg.type === "hello" ? send(ws, { type: "error", message, code: "hello-too-soon" }) : fail(message);
     }
     // Every request gets one answer: if handling it sent nothing carrying its id, an "ok".
     const answers = answered.get(ws) ?? answered.set(ws, new Set()).get(ws)!;
