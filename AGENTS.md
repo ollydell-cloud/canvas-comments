@@ -79,7 +79,7 @@ npm run seed         # test users, threads and replies in ./data; --help for opt
 - **React hooks:** leave no dependencies out, and don't write `ref.current` during render. To read the latest props in an effect, use `useEffectEvent`.
 - **Use what's there:** `Tooltip` instead of `title`; `CloseButton` (×) to close, with no **Close**, **Done** or close-only **Cancel** buttons; `<Avatar name=… />` beside a person's name, and `textColorFor()` on their colour; `Link` between pages; `clock()` and `dateTime()` from `time.ts` for times, never `toLocaleTimeString()`; `isAircraftFeed()`, not the feed's prefix.
 - **Comment boxes:** Enter sends and Shift + Enter adds a line. On touch screens, Enter adds a line and **Send** sends.
-- **Phones:** check UI changes on a phone's screen too, both ways up (`technical/client.md`, Phones and touch screens).
+- **Phones:** canvases are for reading and commenting there. What changes items checks `readOnly`, comments `isLocked`. Check UI changes on a phone's screen too, both ways up (`technical/client.md`, Phones and touch screens).
 - **Credits** for map, weather and location data are required by their licences: keep them on screen.
 
 ### Tests

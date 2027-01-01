@@ -17,7 +17,7 @@ The highlighter draws see-through lines on a canvas, like a highlighter pen on p
 
 You can draw over anything on the canvas: sticky notes, diagrams, checklists, pictures and 3D models. The highlighter stays chosen, so you can draw one line after another. Press **V**, or select **Select** in the toolbar, when you're done.
 
-On a phone or tablet, draw with one finger. Two fingers still move and zoom the canvas.
+On a tablet, draw with one finger. Two fingers still move and zoom the canvas.
 
 ## Colours and sizes
 
@@ -49,7 +49,7 @@ A line's shape can't be changed once it's drawn, but you can rub out part of it 
 
 Erasing across the middle of a line cuts it in two; erasing its end makes it shorter; erasing all of it removes it. Each piece left is a line of its own, with the same colour and thickness, which you can select, move or delete. The eraser rubs out only highlighter lines: sticky notes, pictures and everything else under it stay as they are. Like the highlighter, it works on anyone's lines, and everyone sees the result as soon as you let go.
 
-On a phone or tablet, rub with one finger. Two fingers still move and zoom the canvas.
+On a tablet, rub with one finger. Two fingers still move and zoom the canvas.
 
 You can [undo](conversations.md#undo-and-redo) drawing, recolouring, moving, deleting and erasing your own lines. Undoing an erase brings back the whole line, as it was before you rubbed it.
 

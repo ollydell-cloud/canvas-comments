@@ -64,22 +64,26 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 
 ## Phones and touch screens
 
-`media.ts` has `useMediaQuery()` (`useSyncExternalStore` on `matchMedia`) and the queries the components share: `WIDE` (at least 768 px), `PHONE` (`usePhone()`: narrower than 640 px, or 500 px high or less, the same as `compact` in `styles.css`) and `TOUCH` (`(hover: none) and (pointer: coarse)`, a touch screen as the main input).
+`media.ts` has `useMediaQuery()` (`useSyncExternalStore` on `matchMedia`) and the queries the components share: `WIDE` (at least 768 px), `PHONE` (`usePhone()`: narrower than 640 px, or 500 px high or less, the same as `compact` in `styles.css`) `TOUCH` (`(hover: none) and (pointer: coarse)`, a touch screen as the main input) and `READING` (both of the last two: a real phone, not a small window or a tablet).
+
+- **Reading on a phone** (decision 192): with `READING`, `Board` has `reading`, and with it `readOnly`, which the items and their controls follow: no tools, no bar for what's selected, no layers. Comments follow `isLocked` instead, which is only a canvas its owner locked. Only the client does this: the server takes the same messages from a phone as from anywhere. So something new that changes items checks `readOnly`, and something about comments `isLocked`.
+- **New comment** (`NewCommentButton`) is the **Comment** tool for one comment. Until the tap that places it (`placing`), a bar says what to do, in the same place as the one for moving a thread.
+- **Undo** is there only while there's something to undo or redo.
 
 - **Comments panel:** narrower than `WIDE` it's absolutely placed over the canvas, at `z-30`, above the canvas's own controls (`z-10`). The header's **Hide comments** / **Comments (n)** button is hidden there (`max-md:hidden`); instead a **Comments n** button sits at the bottom right of the canvas while the panel is closed. `Board` passes `onClose` to `CommentsPanel`, which shows an × (`CloseButton`) in the list's header and the thread view's; Escape closes it too, after anything else Escape closes. **Show on canvas** closes it (`showOnCanvasAndClose`).
-- **What a phone shows** is what's used most, on one row each; the rest is behind **More** and **⋯** (decision 182). Something new goes there, unless it's used all the time.
-- **Header:** one row. On phones `App` gives `CanvasName` what goes between the name and ⋯ (`beforeMenu`: the connection's dot, who's here, and the **Comments** button on a phone on its side) and what goes in the ⋯ menu (`pageItems`: `PageMenuItems`, with **History**, **Theme**, **Help**, **Change your name…** and **Sign out**). The name is cut short to fit.
-- **Tools:** `PHONE_TOOLS` in `CanvasToolbar.tsx`, six of them, and `MoreTools` with the others by name. Its button shows the tool chosen there. They're 32 px (`compact:size-8`), in one column, or in two with undo beside them on a phone on its side (`short`, 500 px high or less). The column doesn't scroll on phones, as that would cut off the menu.
+- **What a small window shows** is what's used most, on one row each; the rest is behind **More** and **⋯** (decision 182). Something new goes there, unless it's used all the time.
+- **Header:** one row. On phones and in small windows `App` gives `CanvasName` what goes between the name and ⋯ (`beforeMenu`: the connection's dot, who's here, and the **Comments** button on a phone on its side) and what goes in the ⋯ menu (`pageItems`: `PageMenuItems`, with **History**, **Theme**, **Help**, **Change your name…** and **Sign out**). The name is cut short to fit.
+- **Tools:** `PHONE_TOOLS` in `CanvasToolbar.tsx`, six of them, and `MoreTools` with the others by name. Its button shows the tool chosen there. They're 32 px (`compact:size-8`), in one column, or in two with undo beside them in a low window (`short`, 500 px high or less). The column doesn't scroll there, as that would cut off the menu.
 - **A selected item's bar** (`ContextToolbar`, `GroupToolbar`) is one row at the top: colour, edit, delete, and ⋯. `BarPanel` (`BarMenu.tsx`) is the panel under it, and takes the same controls as the bar on a computer: a `BarButton` in it also shows its name, and a `BarSection` names a few that belong together. It's placed in the bar's area (`--bar-left`, `--bar-right`), so it's never over the tools.
-- **At the bottom:** only **Fit** and **Map**. The assistant's and the layers' buttons are round ones at the right.
+- **At the bottom:** only **Fit** and **Map**. The assistant's button and the layers', or on a phone **New comment**, are round ones at the right.
 - **Laptops** are low too: `snug` (860 px high or less) uses the 32 px buttons, and `low` (760 px high or less, 640 px wide or more) 28 px ones. After adding a tool, check that **Redo** is still in view at 1280 × 720 and 1280 × 800.
 - **Map:** shown by default only at least 640 px wide and 501 px high.
 - **Page zoom:** `fixPageZoom()` adds `maximum-scale=1` to the viewport `<meta>` while a canvas page is open, and puts it back on leaving. The canvas zooms itself; without this, iOS Safari zooms the page into a focused text box under 16 px (a sticky note, the diagram editor), leaving the canvas's controls off screen. The dashboard can still be zoomed.
 - **Wording:** the comments panel's hint, "Choose **Comment** (C) in the toolbar, then click where it goes", reads "tap" and leaves out "(C)" on touch screens (CSS on the same media query, no re-render).
 - **Taps:** after a tap, browsers also send a mouse press to the same spot. When the tap opened a box to write in, `onTouchEnd()` in `InfiniteCanvas.tsx` stops that press: it would take the focus back from the box, or press a button in it.
 - **The ⋯ menu** (`CanvasMenu`) moves left when there's no room for it to the right, and the header is above everything on the canvas (`z-40`), so the menu is too.
-- **Tests:** `browser-tests/phone.test.ts`, on three screens.
-- **Input:** one finger pans, two pinch (see [Canvas internals](canvas.md#input)); tooltips and pin previews don't open on touch.
+- **Tests:** `browser-tests/phone.test.ts`: phones and small windows, in three sizes each, and tablets.
+- **Input:** one finger pans, on a phone also from an item, and two pinch (see [Canvas internals](canvas.md#input)); tooltips and pin previews don't open on touch.
 
 ## Main interactions
 

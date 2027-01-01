@@ -83,15 +83,19 @@ This is a computer's screen. A phone shows less at once: see [On a phone](#on-a-
 
 ### On a phone
 
-A phone shows what you use most. The rest is one tap away:
+On a phone, a canvas is for reading and commenting. To change what's on it, use a tablet or a computer.
 
-- **The top row** has **Dashboard**, the canvas's name, a green dot while you're connected, and who's here. Its **⋯** menu also has **History**, **Theme**, **Help**, **Change your name…** and **Sign out**.
-- **The toolbar** has **Select**, **Comment**, **Sticky note**, **Text**, **Shape** and **Frame**. The others are under **⋯** below them, by name.
-- **What you select** gets a bar with its colour (the round button), its edit button and **Delete**. Everything else you can change is under the bar's **⋯**.
-- **At the bottom left** are **Fit** and **Map**. Zoom with two fingers.
-- **At the right** are **Layers** and the **AI assistant**, and **Comments** below them. With the phone on its side, **Comments** is in the top row on most phones.
+- **Look around:** drag with one finger, zoom with two, or select **Fit** or **Map** at the bottom left. Nothing on the canvas moves, wherever you put your finger.
+- **Read and answer comments:** tap a pin, or **Comments** at the bottom right (in the top row with the phone on its side, on most phones). You can resolve a thread there too.
+- **Add a comment:** tap **New comment**, the round button with a + at the right, then tap the spot. Select the × at the top if you change your mind.
+- **Have something changed:** ask an assistant, in a comment (such as "@Claude make this title shorter") or with the **AI assistant** button. See [AI assistants](ai-assistants.md).
+- **Undo** shows at the top left once you've done something it can undo.
 
-![The same canvas on a phone twice: as it opens, and with a box selected and its other options open under ⋯](img/phone.jpg)
+**The top row** has **Dashboard**, the canvas's name, a green dot while you're connected, and who's here. Its **⋯** menu has what you can do with the whole canvas, and **History**, **Theme**, **Help**, **Change your name…** and **Sign out**.
+
+![The same canvas on a phone twice: as it opens, and with a new comment being written](img/phone.jpg)
+
+A tablet has all the tools. So does a small window on a computer, which shows what's used most: six tools, with the others under **⋯** below them, and for what you select its colour, edit button and **Delete**, with the rest under **⋯**.
 
 ## When the app is updated
 

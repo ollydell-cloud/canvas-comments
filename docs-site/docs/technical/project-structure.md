@@ -315,7 +315,7 @@ sidebar_label: Project structure
 │       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once they arrive (a failure asked again)
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
-│       ├── media.ts           useMediaQuery(), and the WIDE, PHONE and TOUCH queries (phones, touch screens)
+│       ├── media.ts           useMediaQuery(), and the WIDE, PHONE, TOUCH and READING queries (phones, touch screens)
 │       ├── WidgetPage.tsx     A live data widget on its own page (/widgets/<feed id>), watched with feed.watch
 │       ├── WidgetsIndex.tsx   The widgets page (/widgets): every feed by kind, aircraft near every airport, Find a widget
 │       ├── WidgetCard.tsx     A feed as a card linking to its page, on the dashboard and the widgets page

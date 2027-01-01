@@ -7,7 +7,7 @@ sidebar_label: Layers
 
 The **Layers** panel lists everything on the canvas, so you can find an item, change what's in front, hide something or lock it in place.
 
-Open it with the **Layers** button beside **Map** at the bottom left, or press **P**. On a phone or tablet, it's the round button above the assistant's. Each person opens it for themselves.
+Open it with the **Layers** button beside **Map** at the bottom left, or press **P**. In a narrow window, or on a tablet held upright, it's the round button above the assistant's. Phones don't have it. Each person opens it for themselves.
 
 ## Find and select
 

@@ -25,7 +25,7 @@ Select a shape to open a bar with its options:
 - **Edit shape** (the sliders): more to change, below.
 - **Arrange** and **Delete**, as for other items.
 
-**Edit shape** opens an editor at the top left of the canvas (at the bottom on a phone):
+**Edit shape** opens an editor at the top left of the canvas (at the bottom in a narrow window):
 
 - **Fill**, **Outline** and **Text colour**: pick a colour, **+** for any colour, or the crossed-out circle for none. **Name this colour** lets you [change it everywhere at once](#named-colours).
 - **See-through**, under the fill or a line's colour: how much of what's behind it shows, up to 95%, or 100% for a frame. The words and the outline stay solid, so you can put a dark, see-through box over a photo and read white words on it.
@@ -120,7 +120,7 @@ Highlighter lines are left where they are, and hidden items keep their place. A 
 
 ### Download a frame as an image
 
-Select a frame, choose **Download** (the arrow) in the bar, then **Download as image**. You get a PNG named after the frame, twice its size so it's sharp. On a phone or tablet, the share sheet opens, so you can save it with your photos or send it on.
+Select a frame, choose **Download** (the arrow) in the bar, then **Download as image**. You get a PNG named after the frame, twice its size so it's sharp. On a tablet, the share sheet opens, so you can save it with your photos or send it on.
 
 - **What's in it:** the frame and the items in it, cut off at the frame's edge. Hidden items, comments, and things that only lie over the frame are left out, and so is the frame's name.
 - **Its colours** are the ones you see: a frame without a fill of its own is white in the light theme and dark in the dark one.

@@ -2203,6 +2203,8 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** What's under ⋯ takes one tap more, and has to be looked for once. There are no zoom buttons on a phone, only two fingers.
 
+**Since decision 192** a real phone has no tools or bars at all. This is what a small window on a computer shows.
+
 **Revisit when:** people keep opening **More** for the same tool.
 
 ### 183. See-through colours: beside the colour, and only the fill
@@ -2339,6 +2341,21 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:** a typed name has it on one device only, and loses it with another name. An agent of your own answers in your name through a token (decision 112), so its answers aren't marked. Nothing reaches someone who doesn't open the app.
 
 **Revisit when:** people want emails or phone notifications, or to follow or mute a thread.
+
+### 192. On a phone, a canvas is for reading and commenting
+
+**Decision:** On a phone (a touch screen of a phone's size, either way up) the tools, the bar for what's selected and the layers are gone, and items can't be changed. A finger always moves the view, also from an item. Comments work in full, with a **New comment** button, and so do the assistants. Tablets and computers don't change, nor does a small window on a computer.
+
+**Why:**
+- **Editing on so small a screen is hard, however it's arranged** (decision 182 was the tidiest we got). Reading and answering is what a phone is good for.
+- **The canvas gets almost the whole screen,** and nothing's moved by accident while looking around. Before, a finger on an item moved it, and the more items, the less room there was to pan from.
+- **A change can still be asked for** in a comment, and an assistant makes it.
+- **By touch and size, unlike decision 182:** a small window has a mouse, and a tablet has the room.
+- **Only in the app's interface.** It isn't a permission, so the server has no rule for it, and nothing stored changes.
+
+**Cost:** no quick sticky note and no ticking off a checklist on a phone.
+
+**Revisit when:** people miss one of those: each can come back by itself.
 
 ## Not done yet
 

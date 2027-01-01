@@ -34,7 +34,7 @@ The models are standard glTF files, the open format most 3D apps use, so you can
 
 ## Upload your own model
 
-To add a 3D model from a file on your computer or phone, drop the file on the canvas where it should go. Or use the library:
+To add a 3D model from a file on your computer, drop the file on the canvas where it should go. Or use the library:
 
 1. Select **3D model** in the toolbar, then the button with the model's name. The **model library** opens.
 2. Select **Upload** and choose one or more files. They're added in the centre of the view.
