@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { ThemeButton } from "./theme.js";
 import {
   type Anchor,
   CHECKLIST_DEFAULT_WIDTH,
@@ -25,8 +24,9 @@ import { CommentsPanel, type Filter, FilterTabs, PlayButton, ThreadPopover } fro
 import { PlaybackBar } from "./PlaybackBar.js";
 import { HistoryPanel } from "./HistoryPanel.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
+import { StartHere } from "./StartHere.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
-import { CanvasIndex, CanvasName, PageMenuItems, ChangeName, HelpLink, NotFound, StatusLabel, openCopy } from "./CanvasIndex.js";
+import { CanvasIndex, CanvasName, PageMenuItems, NotFound, StatusLabel, openCopy } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { AccountsContext, Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
@@ -1186,9 +1186,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     () => (signedIn && config.apiKeys && !apiKeys ? null : whoIAsk(apiKeys ?? [], config.ollama, signedIn)),
     [apiKeys, config.apiKeys, config.ollama, signedIn],
   );
+  /** With a key for Tripo, the assistant can make 3D models. */
+  const makesModels = !!apiKeys?.some((k) => k.provider === "tripo");
   const asking = useMemo(
-    () => ({ available: config.apiKeys, ollama: config.ollama !== null, signedIn, providers: answering }),
-    [config.apiKeys, config.ollama, signedIn, answering],
+    () => ({ available: config.apiKeys, ollama: config.ollama !== null, signedIn, providers: answering, makesModels }),
+    [config.apiKeys, config.ollama, signedIn, answering, makesModels],
   );
   const sendRequest = rt.request;
   const myAgents = useMyAgents(signedIn);
@@ -1765,6 +1767,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     );
   };
   const canAdd = !readOnly && !playback && connected;
+  /** Nothing's on the canvas and nobody has said anything: it shows where to begin. */
+  const untouched = !!rt.canvas && allItems.length === 0 && rt.threads.length === 0 && rt.canvas.hiddenItems.length === 0;
+  const startHere = (begin: (at: { x: number; y: number; zoom: number }) => void) => {
+    const at = canvas.current?.centre();
+    if (at) begin(at);
+  };
   /** On a phone: **New comment** was chosen, and the next tap on the canvas is its place. */
   const placing = reading && tool === "comment" && !draft;
   useClipboard({
@@ -1970,62 +1978,21 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       )
                     }
                     pageItems={
-                      phone && (
-                        <PageMenuItems
-                          author={author}
-                          signedIn={signedIn}
-                          onChange={onChange}
-                          onHistory={() => setShowHistory(true)}
-                          view={wide ? { pinned: view === "pinned", onToggle: () => chooseView(view === "pinned" ? "panel" : "pinned") } : null}
-                        />
-                      )
+                      <PageMenuItems
+                        author={author}
+                        signedIn={signedIn}
+                        onChange={onChange}
+                        onHistory={() => setShowHistory(true)}
+                        onShortcuts={phone ? null : () => setShowShortcuts(true)}
+                        view={wide ? { pinned: view === "pinned", onToggle: () => chooseView(view === "pinned" ? "panel" : "pinned") } : null}
+                      />
                     }
                   />
                 </nav>
                 {!phone && (
                   <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
-                    <StatusLabel status={rt.status} />
+                    <StatusLabel status={rt.status} short />
                     {people}
-                    <span className="flex items-center gap-1.5 whitespace-nowrap">
-                      <Avatar name={author} size="sm" titled={false} />
-                      <span>{author} · </span>
-                      <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
-                    </span>
-                    {wide && (
-                      <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
-                        <span>Threads in</span>
-                        <div className="flex rounded-lg border border-line bg-bg p-0.5">
-                          {(
-                            [
-                              ["panel", "Panel", "Open threads in the side panel"],
-                              ["pinned", "Pinned", "Open threads beside their pin on the canvas"],
-                            ] as const
-                          ).map(([key, label, title]) => (
-                            <Tooltip key={key} side="bottom" label={label} detail={title}>
-                              <button
-                                aria-pressed={view === key}
-                                onClick={() => chooseView(key)}
-                                className={`cursor-pointer rounded-md px-2 py-0.5 ${view === key ? "bg-card text-fg shadow-sm" : "hover:text-fg"}`}
-                              >
-                                {label}
-                              </button>
-                            </Tooltip>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <Tooltip side="bottom" label="History" detail="Everything that has changed on this canvas">
-                      <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowHistory(true)} aria-haspopup="dialog">
-                        History
-                      </button>
-                    </Tooltip>
-                    <Tooltip side="bottom" label="Keyboard shortcuts" keys={["?"]}>
-                      <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowShortcuts(true)} aria-haspopup="dialog">
-                        Shortcuts
-                      </button>
-                    </Tooltip>
-                    <ThemeButton />
-                    <HelpLink href="/docs/user-guide/" />
                     {commentsButton}
                   </div>
                 )}
@@ -2332,6 +2299,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     </div>
                   </div>
                   <UndoNoticeBar notice={changes.notice} />
+                  {untouched && tool === "select" && !draft && !videoDialog && !showAssistant && connected && !playback && !isLocked && (
+                    <StartHere
+                      onComment={() => startHere((at) => setDraft({ ...at, objectId: null }))}
+                      onNote={reading ? null : () => startHere(({ x, y }) => addNote(x, y))}
+                      onAsk={toggleAssistant}
+                    />
+                  )}
                   {rt.canvas && (
                     <AssistantPanel
                       open={showAssistant && !playback}

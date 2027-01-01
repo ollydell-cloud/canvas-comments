@@ -105,7 +105,8 @@ async function onPhone(canvasId) {
 // Canvases: history, someone's activity, and sharing.
 {
   const page = await onCanvas();
-  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: /^Actions for/ }).click();
+  await page.getByRole("menuitem", { name: "History" }).click();
   await dialog(page).getByText("Maya").first().waitFor();
   await wait(500);
   await save("history", page);
@@ -573,7 +574,7 @@ async function onPhone(canvasId) {
 // Keyboard: the shortcuts dialog, in a window tall enough to show all of it.
 {
   const page = await onCanvas("panel", { width: 1280, height: 1500 });
-  await page.getByRole("button", { name: /Shortcuts/ }).click();
+  await page.keyboard.press("?");
   await dialog(page).waitFor();
   await wait(400);
   await save("shortcuts", dialog(page));

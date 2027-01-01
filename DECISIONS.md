@@ -2357,6 +2357,20 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people miss one of those: each can come back by itself.
 
+### 193. The canvas's top row shows only what changes, and an empty canvas says where to begin
+
+**Decision:** At the right of the top row are the connection's dot, who's here and the comments button. **History**, where threads open, the theme, **Help**, the shortcuts, changing your name and signing out are in the canvas's **⋯** menu, as they already were on phones. In the middle of a canvas with nothing on it are three buttons: **Add a comment**, **Add a sticky note** and **Ask an assistant**.
+
+**Why:**
+- **Someone new saw about a dozen things at the top,** themselves twice among them, and nothing that said how to begin. The 15 tools are pictures, and a click on an empty canvas does nothing.
+- **What's left in the row changes by itself** (the connection, the people, the comments) or is used all the time. The rest is set once, or looked up now and then.
+- **One menu on every screen,** so there's one place to look and one set of items to keep right.
+- **Buttons rather than a sentence:** they do what they say, and show the key to learn.
+
+**Cost:** **History** and **Help** take a click more, and the menu is long.
+
+**Revisit when:** people look for **History** and don't find it. It can go back in the row by itself.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

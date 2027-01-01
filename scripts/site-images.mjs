@@ -128,7 +128,8 @@ for (const theme of ["light", "dark"]) {
   // History: every change to the canvas.
   {
     const page = await onCanvas(theme);
-    await page.getByRole("button", { name: "History", exact: true }).click();
+    await page.getByRole("button", { name: /^Actions for/ }).click();
+    await page.getByRole("menuitem", { name: "History" }).click();
     await page.locator("dialog[open]").getByText("Maya").first().waitFor();
     await wait(500);
     // The top of the panel, and the canvas beside it.
@@ -196,7 +197,7 @@ for (const theme of ["light", "dark"]) {
   // Keyboard: the shortcuts dialog.
   {
     const page = await onCanvas(theme);
-    await page.getByRole("button", { name: /Shortcuts/ }).click();
+    await page.keyboard.press("?");
     const dialog = page.locator("dialog[open]");
     await dialog.waitFor();
     await noFocusRing(page);

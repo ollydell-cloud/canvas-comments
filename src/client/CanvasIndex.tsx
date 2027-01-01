@@ -747,18 +747,21 @@ interface CanvasMenuProps {
 
 const MENU_ITEM = "block w-full cursor-pointer px-3 py-1.5 text-left whitespace-nowrap enabled:hover:bg-fg/5 disabled:cursor-not-allowed disabled:opacity-50";
 
-/** On phones, the rest of the canvas page's top row, in its ⋯ menu. */
+/** What's about the page and the person rather than the canvas, in the canvas's ⋯ menu on its page. */
 export function PageMenuItems({
   author,
   signedIn,
   onChange,
   onHistory,
+  onShortcuts,
   view,
 }: {
   author: string;
   signedIn: boolean;
   onChange: () => void;
   onHistory: () => void;
+  /** Null on phones, which have no keys. */
+  onShortcuts: (() => void) | null;
   /** Where threads open, and to change it: only where both ways are offered. */
   view: { pinned: boolean; onToggle: () => void } | null;
 }) {
@@ -779,6 +782,7 @@ export function PageMenuItems({
       <a role="menuitem" className={`${MENU_ITEM} pointer-coarse:py-2`} href="/docs/user-guide/" target="_blank" rel="noopener">
         Help<span className="sr-only"> (opens in a new tab)</span>
       </a>
+      {onShortcuts && item("Keyboard shortcuts", onShortcuts)}
       {!signedIn && item("Change your name…", onChange)}
       {item(`Sign out ${author}`, () => void signOut())}
     </>
@@ -865,7 +869,7 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHe
           ref={menu}
           id={menuId}
           role="menu"
-          className={`absolute top-full ${here ? "left-0" : "right-0"} z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg ${pageItems ? "short:grid short:w-max short:grid-cols-2" : ""}`}
+          className={`absolute top-full ${here ? "left-0" : "right-0"} z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg ${pageItems ? "max-h-[calc(100dvh-4rem)] overflow-y-auto short:grid short:w-max short:grid-cols-2" : ""}`}
         >
           <span className="block">
             {actions.onMarkRead && item("Mark all as read", actions.onMarkRead)}
