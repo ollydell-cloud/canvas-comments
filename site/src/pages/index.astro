@@ -20,11 +20,11 @@ import "../styles/canvas.css";
 const feature = (id: string) => FEATURES.find((f) => f.id === id)!;
 /** The features on the canvas, two rows of three, each with a thread on one of them. */
 const shown = [
+  { f: feature("assistants"), pin: { thread: "assistant", x: 300, y: 70 } },
   { f: feature("threads"), pin: { thread: "pins", x: 300, y: 120 } },
   { f: feature("conversations"), pin: { thread: "presence", x: 380, y: 70 } },
+  { f: feature("design") },
   { f: feature("diagrams"), pin: { thread: "mermaid", x: 330, y: 60 } },
-  { f: feature("canvas") },
-  { f: feature("notes") },
   { f: feature("history"), pin: { thread: "undo", x: 70, y: 90 } },
 ];
 const COLUMN = 510;
@@ -43,21 +43,21 @@ const dayName = (date: string) => new Date(date).toLocaleDateString("en-GB", { d
 
 /** Where the pretend pointers wander: items they visit, in turn. */
 const cursors = [
-  { name: "Maya", path: ["hero", "feature-threads", "architecture", "figures", "feature-history"] },
+  { name: "Maya", path: ["hero", "feature-assistants", "architecture", "figures", "feature-history"] },
   { name: "Jonas", path: ["demo", "feature-conversations", "decisions", "feature-diagrams", "try"] },
 ] as const;
 ---
 
-<Base canvas description="Realtime comment threads pinned to any spot on an infinite canvas. A portfolio project by Oliver Dell: what it does, and how it was built.">
+<Base canvas description="A canvas where people and AI assistants work together live: say what you want in a comment, and watch it change. A portfolio project by Oliver Dell: what it does, and how it was built.">
   <div id="cc-viewport" class="cc-viewport" tabindex="0" aria-label="Canvas. Drag or use the arrow keys to move, + and − to zoom, 1 to see everything.">
     <div id="cc-world" class="cc-world">
       <!-- The welcome, in the middle. -->
       <Item id="hero" x={0} y={0} w={620} label="Welcome">
         <div class="cc-card p-8">
-          <h1 class="text-4xl font-semibold tracking-tight text-balance">Comment on anything, together, in real time.</h1>
+          <h1 class="text-4xl font-semibold tracking-tight text-balance">A canvas where people and AI assistants work together.</h1>
           <p class="mt-4 text-lg text-pretty text-muted">
-            Canvas Comments puts conversation where the work is: threads pinned to any spot on a pan-and-zoom canvas, with everyone's
-            changes, pointers and typing showing as they happen.
+            Pin a comment to anything and say what you want. Someone answers, or you ask an assistant, such as Claude, and it makes the
+            change while everyone watches.
           </p>
           <p class="mt-4 text-sm text-muted">
             <span class="cc-canvas-only">This page is a canvas too: drag to move around, pinch or ⌘/Ctrl + scroll to zoom, and open the pins.</span>
@@ -83,10 +83,11 @@ const cursors = [
             playsinline
             preload="metadata"
             poster="/demo-poster.jpg"
-            aria-label="Priya pins a comment on a vase. Jonas's pointer comes over, he types and replies, and Leo likes it, all live."
+            aria-label="Priya asks Claude, in a comment on a poster, to make it feel more like night. Claude makes it dark blue and yellow with a bigger title, and replies. Jonas answers that it should stay like that."
           >
             <source src="/demo.mp4" type="video/mp4" />
           </video>
+          <p class="border-t border-line px-4 py-2 text-sm text-muted">Recorded in the app. What Claude does here is scripted for the demo.</p>
         </div>
         <Pin thread="live" x={740} y={36} />
       </Item>
@@ -109,7 +110,7 @@ const cursors = [
       <Item id="features-heading" x={0} y={880} w={900}>
         <h2 class="text-5xl font-semibold tracking-tight">What it does</h2>
         <p class="mt-2 text-lg text-muted">
-          The essentials of a design review tool, built from scratch. <a href="/features/" class="text-accent hover:underline">Every feature →</a>
+          Talk about the work and change it, in the same place. <a href="/features/" class="text-accent hover:underline">Every feature →</a>
         </p>
       </Item>
       {

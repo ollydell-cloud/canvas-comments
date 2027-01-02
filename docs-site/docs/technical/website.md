@@ -5,7 +5,7 @@ sidebar_label: Website
 
 # The website
 
-The website introduces Canvas Comments as a portfolio project: what it does, and how it was designed and built. It's served at `/` on the same server as the app (`/dashboard`, `/c/<id>`) and the docs (`/docs/`).
+The website introduces Canvas Comments, a canvas where people and AI assistants work together, and as a portfolio project: what it does, and how it was designed and built. It's served at `/` on the same server as the app (`/dashboard`, `/c/<id>`) and the docs (`/docs/`).
 
 It's an [Astro](https://astro.build/) site in `site/`, with its own `package.json` like `docs-site/`. Astro builds plain HTML and CSS into `site/dist/`. The home page's canvas has one script, `site/src/scripts/canvas.ts`; the other pages only have two small inline scripts in `Base.astro`: the theme, and whether the home page shows as a canvas or a page.
 
@@ -44,8 +44,8 @@ The theme follows the one chosen in the app (`canvas-comments:theme` in `localSt
 
 ## Pictures and figures
 
-- **Screenshots** come from the real app, with the same made-up review as the README's and the user guide's: `npm run site-images` (after `npm run build`) writes each one in light and dark to `site/src/assets/shots/<name>-<theme>.jpg`, cropped in 4:3 to the part of the screen it's about. `site/src/components/Shot.astro` puts both versions on the page and the theme shows one; Astro makes WebP versions at several widths. A new screenshot needs a block in `scripts/site-images.mjs`.
-- **The demo video** on the home page is the README's demo recording as an MP4 (`site/public/demo.mp4`, with its first frame as `demo-poster.jpg`), written by `npm run readme-demo`. It's a tenth of the GIF's size. It plays on its own without sound, and not at all for people who ask for reduced motion: they get its controls instead.
+- **Screenshots** come from the real app, with the same made-up review as the README's and the user guide's, and the demo's poster: `npm run site-images` (after `npm run build`) writes each one in light and dark to `site/src/assets/shots/<name>-<theme>.jpg`, cropped in 4:3 to the part of the screen it's about. `site/src/components/Shot.astro` puts both versions on the page and the theme shows one; Astro makes WebP versions at several widths. A new screenshot needs a block in `scripts/site-images.mjs`.
+- **The demo video** on the home page is the README's demo recording as an MP4 (`site/public/demo.mp4`, with its first frame as `demo-poster.jpg`), written by `npm run readme-demo`. It shows Priya asking @Claude in a comment to change a poster (`scripts/assistantStage.mjs`): the app, the tools and what they change are real, and what Claude says and does is written in the script, which the page says under the video. So recording needs no key and costs nothing. It's a tenth of the GIF's size. It plays on its own without sound, and not at all for people who ask for reduced motion: they get its controls instead.
 - **Figures** on the home page are read from the repository when the website is built (`site/src/facts.ts`): the entries in `DECISIONS.md`, the pages in `docs-site/docs/`, and limits from `LIMITS` in `src/shared/protocol.ts`. `__REPO__`, defined in `astro.config.mjs`, is the repository's folder. Nothing may need git history: Railway's build doesn't have it.
 - **Decisions** are linked with `decision(n)` from `site/src/facts.ts`, which takes the title from `DECISIONS.md` and makes the link to its heading on GitHub. A number that isn't in `DECISIONS.md` fails the build. The short summaries on the build page are written by hand: update them if a decision changes.
 

@@ -13,18 +13,17 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const PEOPLE = { Maya: "#3a5bd9", Jonas: "#e8590c", Priya: "#237032", Leo: "#7048e8" };
 
-/** Starts the server and fills it. `port` must be free. */
-export async function stage(port) {
+/**
+ * Starts a server of its own on `port`, which must be free, with these canvases: `[name, type, owner, minutes ago]`.
+ * `fill(dataDir)` can add more files first; `env` and `args` are for the server and its Node.
+ */
+export async function serve(port, rows, { env = {}, args = [], fill } = {}) {
   const base = `http://localhost:${port}`;
   const dataDir = mkdtempSync(join(tmpdir(), "canvas-readme-"));
-  // Written before the server starts: creating them would meet the rate limit. The last is the review.
+  // Written before the server starts: creating them would meet the rate limit.
   mkdirSync(join(dataDir, "canvases"), { recursive: true });
-  const canvases = [
-    ["Solar system poster", "planets", "Leo", 50],
-    ["Ideas workshop", "workshop", "Priya", 40],
-    ["Shape study", "shapes", "Jonas", 30],
-    ["Spring ceramics review", "ceramics", "Maya", 20],
-  ].map(([name, template, createdBy, minutesAgo]) => {
+  await fill?.(dataDir);
+  const canvases = rows.map(([name, template, createdBy, minutesAgo]) => {
     const canvas = {
       id: randomUUID(),
       name,
@@ -38,8 +37,7 @@ export async function stage(port) {
     writeFileSync(join(dataDir, "canvases", `${canvas.id}.json`), JSON.stringify(canvas));
     return canvas;
   });
-  const review = canvases.at(-1);
-  const server = spawn(process.execPath, ["dist/node/server/index.js"], {
+  const server = spawn(process.execPath, [...args, "dist/node/server/index.js"], {
     // As if Railway deployed this commit, so the dashboard's footer shows its release (once tagged).
     env: {
       ...process.env,
@@ -51,6 +49,7 @@ export async function stage(port) {
       RAILWAY_GIT_REPO_OWNER: "ollydell-cloud",
       RAILWAY_GIT_REPO_NAME: "canvas-comments",
       RAILWAY_GIT_COMMIT_SHA: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+      ...env,
     },
     stdio: "ignore",
   });
@@ -68,8 +67,8 @@ export async function stage(port) {
     await wait(100);
   }
 
-  /** A pretend person: a raw connection that waits for each request's answer. */
-  async function person(author) {
+  /** A pretend person on a canvas: a raw connection that waits for each request's answer. */
+  async function person(author, canvasId) {
     const ws = new WebSocket(`ws://localhost:${port}/ws`, { headers: { "x-forwarded-for": `10.0.0.${Object.keys(PEOPLE).indexOf(author) + 1}` } });
     const waiting = new Map();
     const latest = new Map(); // every thread as last sent by the server
@@ -83,7 +82,7 @@ export async function stage(port) {
       }
     });
     await new Promise((r) => ws.addEventListener("open", r));
-    ws.send(JSON.stringify({ type: "hello", author, color: PEOPLE[author], canvasId: review.id }));
+    ws.send(JSON.stringify({ type: "hello", author, color: PEOPLE[author], canvasId }));
     await wait(150);
     const ask = (msg) =>
       new Promise((resolve, reject) => {
@@ -94,8 +93,20 @@ export async function stage(port) {
     return { ws, ask, latest, send: (msg) => ws.send(JSON.stringify(msg)) };
   }
 
+  return { base, canvases, person };
+}
+
+/** The ceramics review: four canvases on the dashboard, and the last with four people and their threads. */
+export async function stage(port) {
+  const { base, canvases, person } = await serve(port, [
+    ["Solar system poster", "planets", "Leo", 50],
+    ["Ideas workshop", "workshop", "Priya", 40],
+    ["Shape study", "shapes", "Jonas", 30],
+    ["Spring ceramics review", "ceramics", "Maya", 20],
+  ]);
+  const review = canvases.at(-1);
   const people = {};
-  for (const name of Object.keys(PEOPLE)) people[name] = await person(name);
+  for (const name of Object.keys(PEOPLE)) people[name] = await person(name, review.id);
   const { Maya: maya, Jonas: jonas, Priya: priya, Leo: leo } = people;
 
   const thread = async (who, objectId, x, y, body) => (await who.ask({ type: "thread.create", body, anchor: { objectId, x, y, zoom: 1 } })).thread;
