@@ -40,6 +40,12 @@ export const COLOR_KEY = "canvas-comments:avatar-color";
 export const READS_KEY = "canvas-comments:reads";
 
 /**
+ * The name of the canvas a link leads to, before there's a connection to ask: the server puts it in the
+ * page's title, for link previews (canvasMeta() in src/server/pageMeta.ts). Null where it doesn't, as for a canvas that's gone.
+ */
+export const sharedCanvasName = (title: string): string | null => /^(.+) · Canvas Comments$/s.exec(title)?.[1] ?? null;
+
+/**
  * Signs out completely: ends a Google or GitHub sign-in, forgets the typed name, colour and what's read on this
  * device, and goes to the home page (the website at `/`), which needs no name.
  */

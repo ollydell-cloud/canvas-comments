@@ -369,6 +369,8 @@ export type Reply = { calls: { name: string; args: unknown }[] } | { text: strin
 export class FakeAi {
   readonly asked: Asked[] = [];
   answer: (asked: Asked) => Reply | Promise<Reply> = () => ({ text: "Done." });
+  /** Whether it says, as an Ollama, that its model can use tools. */
+  callsTools = true;
   private constructor(
     private readonly server: http.Server,
     readonly url: string,
@@ -386,7 +388,7 @@ export class FakeAi {
     for await (const chunk of req as AsyncIterable<Buffer>) text += chunk.toString();
     const json = (value: unknown) => void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
     if (req.url === "/api/tags") return json({ models: [{ name: "test:1b" }] });
-    if (req.url === "/api/show") return json({ capabilities: ["completion", "tools"] });
+    if (req.url === "/api/show") return json({ capabilities: ["completion", ...(this.callsTools ? ["tools"] : [])] });
     const body = JSON.parse(text) as FakeRequest;
     const openRouter = body.messages !== undefined;
     const asked: Asked = openRouter

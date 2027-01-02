@@ -1341,26 +1341,23 @@ const tokenKey = (tokenId: string) => `token:${tokenId}`;
 const claims = new Claims((canvasId) => broadcast({ type: "claims", claims: claims.on(canvasId) }, canvasId));
 
 /**
- * Runs a built-in assistant's answer as "Claude (for Ada)": it claims `itemId` (what its thread is pinned to), if
- * it can, and whatever it changes, and lets go of them all when it's done, however it ends, or as soon as it's
- * `stopped`.
+ * Runs a built-in assistant's answer as "Claude (for Ada)": it claims whatever it changes, and what its thread is
+ * pinned to (claimForAnswer()), and lets go of them all when it's done, however it ends, or as soon as it's `stopped`.
  */
-async function actAs<T>(
-  canvasId: string,
-  name: string,
-  itemId: string | null,
-  run: () => Promise<T>,
-  stopped?: AbortSignal,
-  changes?: BatchStep[][],
-): Promise<T> {
+async function actAs<T>(canvasId: string, name: string, run: () => Promise<T>, stopped?: AbortSignal, changes?: BatchStep[][]): Promise<T> {
   const key = `answer:${randomUUID()}`;
-  if (itemId) claimPinned(canvasId, itemId, { key, name });
   stopped?.addEventListener("abort", () => claims.release(canvasId, key), { once: true });
   try {
     return await actingAs.run({ name, key, canEdit: true, answering: true, changes }, run);
   } finally {
     claims.release(canvasId, key);
   }
+}
+
+/** Claims the item a thread is pinned to for the built-in assistant answering there. Only for one that can change it: others only read it. */
+function claimForAnswer(canvasId: string, itemId: string): void {
+  const acting = actingAs.getStore();
+  if (acting?.key && acting.name) claimPinned(canvasId, itemId, { key: acting.key, name: acting.name });
 }
 
 /** Claims the item a thread is pinned to for an assistant asked about it there, unless another has it or it isn't an item the tools change. */
@@ -3746,7 +3743,7 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string | nu
       canvasId,
       (threadId) => store.get(threadId)?.canvasId === canvasId,
     );
-    const got = await actAs(canvasId, mentionReplyName(provider, author), null, () =>
+    const got = await actAs(canvasId, mentionReplyName(provider, author), () =>
       answerAs(provider, accountId, (withTools) => conversationFor(assistant, content, withTools), fetch, tools),
     );
     const changed = changeSummary(got.used ?? []);
@@ -3921,11 +3918,21 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
       canHandTo: others.map((p) => AI_PROVIDER_INFO[p].assistant),
       ...(turn.handovers > 0 ? { handover: mentionedIn } : {}),
     };
+    const claimable = canvas.locked && canvas.createdBy !== author ? null : start.anchor.objectId;
     const got = await actAs(
       canvasId,
       name,
-      canvas.locked && canvas.createdBy !== author ? null : start.anchor.objectId,
-      () => answerAs(provider, accountId, (withTools) => mentionConversation(start, comment, pinned, content, turnInfo, withTools), stoppable, tools),
+      () =>
+        answerAs(
+          provider,
+          accountId,
+          (withTools) => {
+            if (withTools && claimable) claimForAnswer(canvasId, claimable);
+            return mentionConversation(start, comment, pinned, content, turnInfo, withTools);
+          },
+          stoppable,
+          tools,
+        ),
       stopped,
       changes,
     );

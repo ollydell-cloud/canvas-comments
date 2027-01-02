@@ -193,7 +193,7 @@ Each person can undo and redo their own changes on a canvas, after [Figma's mult
 | `CommentPins` | Pins and the new comment box, in world space. Open pins use the thread starter's avatar colour and initials |
 | `RemoteCursors` | Other people's mouse pointers with their names, in their avatar colours. See [Canvas internals](canvas.md#other-peoples-cursors) |
 | `Avatar` (`avatar.tsx`) | Coloured circle with initials. Colour from `AvatarContext` (or `fallbackColor`), letters in white or dark grey, whichever has more WCAG contrast (`textColorFor`) |
-| `UsernameGate` | Sign-in links (when set up), name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
+| `UsernameGate` | The name of the canvas a shared link leads to (`sharedCanvasName()`, from the page's title, which the server fills in), sign-in links (when set up), name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
 
 ## Re-rendering
 

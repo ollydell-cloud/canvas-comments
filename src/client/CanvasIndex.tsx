@@ -264,7 +264,7 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
 }
 
 /**
- * The featured live data feeds, each linking to its widget's own page (`/widgets/<feed id>`), where
+ * The first few live data feeds, in one row, each linking to its widget's own page (`/widgets/<feed id>`), where
  * it can be watched without putting it on a canvas; **All widgets** opens the widgets page (`/widgets`).
  */
 function WidgetList() {
@@ -283,8 +283,9 @@ function WidgetList() {
         </Link>
       </div>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {feeds.map((feed) => (
-          <li key={feed.id}>
+        {feeds.slice(0, 3).map((feed) => (
+          // Three across where there's room, otherwise two.
+          <li key={feed.id} className="max-lg:nth-3:hidden">
             <WidgetCard feed={feed} />
           </li>
         ))}

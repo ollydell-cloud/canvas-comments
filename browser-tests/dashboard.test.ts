@@ -3,6 +3,40 @@ import { addNote, App, gone, isLive, noteWith, polling, shows } from "./browserk
 
 const app = App.forTests();
 
+it("someone new who opens a link to a canvas sees which one, and goes there once they have a name", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const olga = await app.server.person("Olga", canvasId);
+  await olga.ask({ type: "canvas.rename", canvasId, name: "Plans & <ideas>" });
+  const page = await app.open("Bo", "/healthz");
+  await page.addInitScript("localStorage.clear()"); // without the name it was opened with
+  const visit = async (address: string) => {
+    await page.goto(`${app.server.url}${address}`);
+    await shows(page.getByText("Choose a username"));
+  };
+  await visit("/dashboard");
+  expect(await page.getByText("to open").count()).toBe(0);
+  await visit(`/c/${canvasId}`);
+  await shows(page.getByText("Choose a name to open Plans & <ideas>."));
+  await page.getByRole("textbox", { name: "Choose a username" }).fill("Cleo");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await isLive(page);
+  expect(new URL(page.url()).pathname).toBe(`/c/${canvasId}`);
+});
+
+it("the dashboard has one row of live data widgets, and a link to them all", async () => {
+  const page = await app.open("Bo", "/dashboard");
+  await isLive(page);
+  const widgets = page.getByRole("region", { name: /^Live data widgets/ });
+  const tops = async () =>
+    new Set(await widgets.getByRole("listitem").evaluateAll((all) => all.filter((c) => c.checkVisibility()).map((c) => c.getBoundingClientRect().top))).size;
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect([width, await tops()]).toEqual([width, 1]);
+  }
+  await widgets.getByRole("link", { name: "All widgets" }).click();
+  await shows(page.getByRole("heading", { name: "Widgets", exact: true }));
+});
+
 describe("the dashboard", () => {
   it("keeps Create canvas in view on a phone, whose screen is shorter than the form", async () => {
     const bo = await app.open("Bo", "/dashboard", { viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true });
