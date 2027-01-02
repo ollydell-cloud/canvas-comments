@@ -2,13 +2,15 @@
 //
 //   npm run build && npm run site-images
 //
-// Uses readmeStage.mjs (its own server and data, four pretend people) and the system Chrome.
+// Uses readmeStage.mjs (its own server and data, four pretend people), assistantStage.mjs for the poster that Claude changes,
+// and the system Chrome.
 // Each picture is cropped to the part of the screen it's about, in 4:3, so the app's text can still
 // be read at the size of a tile. Writes JPEGs to site/src/assets/shots/<name>-<theme>.jpg; Astro
 // makes the sizes and formats the pages use. Never touches real data. Rerun after visible changes to the screens they show.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { ASK, assistantStage } from "./assistantStage.mjs";
 import { priyaPage, stage, wait } from "./readmeStage.mjs";
 
 const OUT = "site/src/assets/shots";
@@ -206,6 +208,36 @@ for (const theme of ["light", "dark"]) {
     await save("shortcuts", theme, page, await around([{ ...box, height: Math.min(box.height, 500) }], 16));
   }
 }
+
+// The poster, as Claude has just changed it: with the comment that asked for it, and with its title selected beside the layers.
+const night = await assistantStage(3196);
+for (const theme of ["light", "dark"]) {
+  const page = await night.page(browser, theme, { view: "pinned", viewport: VIEWPORT, deviceScaleFactor: 2 });
+  if (theme === "light") {
+    await page.mouse.move(600, 430); // on the poster, where C puts the comment
+    await page.keyboard.press("c");
+    await page.getByPlaceholder(/^Add a comment/).fill(ASK);
+    await page.keyboard.press("Enter");
+  } else await page.locator("[data-pin]").click();
+  await page.getByText("Undo changes", { exact: true }).waitFor();
+  await wait(5000); // Claude's pointer has gone
+  await noFocusRing(page);
+  await save("assistant", theme, page, await around([page.locator(`[data-shape="${night.poster}"]`), page.locator("[data-thread-card]")], 16));
+
+  const drawing = await night.page(browser, theme, { viewport: VIEWPORT, deviceScaleFactor: 2 });
+  await hideComments(drawing);
+  await drawing.keyboard.press("1"); // fit
+  await wait(600);
+  await drawing.mouse.move(700, 600);
+  await drawing.mouse.wheel(-130, 0); // beside the layers
+  await wait(600);
+  await drawing.locator("[data-shape]").getByText("Autumn night market").click(); // before the layers, which can cover it
+  await drawing.getByRole("button", { name: "Layers", exact: true }).click();
+  await drawing.getByRole("toolbar", { name: "Selected item" }).waitFor();
+  await wait(600);
+  await save("design", theme, drawing, await around([{ x: 0, y: 55, width: 940, height: 705 }], 0));
+}
+night.close();
 
 await browser.close();
 close();

@@ -11,7 +11,7 @@
   <a href="LICENSE.md"><img alt="Licence: FSL-1.1-MIT" src="https://img.shields.io/badge/licence-FSL--1.1--MIT-blue"></a>
 </p>
 
-<h3 align="center">Comment on anything, together, in real time.</h3>
+<h3 align="center">A canvas where people and AI assistants work together, live.</h3>
 
 <p align="center">
   <a href="https://canvas-comments-production.up.railway.app/dashboard"><strong>Live demo</strong></a> ·
@@ -24,11 +24,13 @@
   <a href="REVIEWERS.md">For reviewers</a>
 </p>
 
-Canvas Comments puts conversation where the work is. Drop a thread on any spot of a pan-and-zoom canvas, reply, like and resolve, and everyone on the canvas sees each change, pointer and keystroke as it happens. One small Node service, one JSON file per thread, and accounts only if you want them: sign in with Google or GitHub, or just type a name. Built by Oliver Dell.
+Canvas Comments puts conversation where the work is. Drop a thread on any spot of a pan-and-zoom canvas and say what you want: someone answers, or you mention an assistant, such as @Claude, and it changes the canvas. Everyone there sees each change, pointer and keystroke as it happens. One small Node service, one JSON file per thread, and accounts only if you want them: sign in with Google or GitHub, or just type a name. Built by Oliver Dell.
 
 <p align="center">
-  <img alt="Demo: Priya pins a comment on a vase; Jonas's pointer comes over, he types and replies, and Leo likes the comment, all live" src="assets/readme/demo.gif" width="100%">
+  <img alt="Demo: Priya asks Claude, in a comment on a poster, to make it feel more like night; Claude makes it dark blue and yellow with a bigger title, and replies; Jonas answers" src="assets/readme/demo.gif" width="100%">
 </p>
+
+<p align="center"><sub>Recorded in the app. What Claude does here is scripted for the demo.</sub></p>
 
 ## Feature highlights
 
@@ -39,6 +41,8 @@ Canvas Comments puts conversation where the work is. Drop a thread on any spot o
   </picture>
 </p>
 
+- **Ask an assistant in a comment:** mention @Claude, @ChatGPT, @Gemini or @OpenRouter, with your own API key, or the server's own model with @Ollama. It changes what you pinned the comment to, replies with what it did, and **Undo changes** takes it back. Or [connect your own](docs-site/docs/user-guide/ai-assistants.md) over MCP.
+- **Draw and lay out:** shapes, text, frames with rows and columns, a pen, components with linked copies, and named colours. Add a web page or an SVG as items to edit, and download a frame as a picture or a web page.
 - **Infinite canvas:** pan and zoom with mouse, trackpad, touch or keyboard, over notes, images, checklists and live 3D models, with a minimap for large canvases.
 - **Pinned threads:** click any spot to comment. A pin remembers the item under it and your zoom, and can be dragged somewhere else.
 - **Sticky notes:** add notes in six colours from the toolbar or with **N**, type straight away, and drag them around. Everyone sees them live, and comments pinned to a note move with it.

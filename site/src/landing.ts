@@ -41,6 +41,23 @@ export const THREADS: Record<string, Thread> = {
       },
     ],
   },
+  assistant: {
+    id: "assistant",
+    comments: [
+      {
+        by: "Maya",
+        text: "What if I don't like what Claude did?",
+        replies: [
+          {
+            by: "Oliver",
+            text: "Select **Undo changes** in its reply. It takes back what Claude changed, and leaves alone what anyone has changed since.",
+            likes: ["Maya"],
+            replies: [{ by: "Jonas", text: "And while it works, the items have its name on them, so nobody has to guess who's doing what." }],
+          },
+        ],
+      },
+    ],
+  },
   live: {
     id: "live",
     comments: [
@@ -201,6 +218,7 @@ export const TOUR: { title: string; items: string[]; thread?: string }[] = [
   { title: "Welcome", items: ["hero"], thread: "welcome" },
   { title: "See it live", items: ["demo"], thread: "live" },
   { title: "In numbers", items: ["figures"], thread: "robots" },
+  { title: "Ask an assistant", items: ["feature-assistants"], thread: "assistant" },
   { title: "Comments pinned in place", items: ["feature-threads"], thread: "pins" },
   { title: "Together, live", items: ["feature-conversations"], thread: "presence" },
   { title: "Diagrams", items: ["feature-diagrams"], thread: "mermaid" },

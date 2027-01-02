@@ -440,6 +440,7 @@ sidebar_label: Project structure
 │   ├── restore-backup.mjs     Writes a backup from /api/export back into a data folder (after npm run build)
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
 │   ├── readme-demo.mjs        The README's demo recording, as assets/readme/demo.gif and the website's site/public/demo.mp4 (npm run readme-demo; needs ffmpeg)
+│   ├── assistantStage.mjs     The demo's poster, and @Claude changing it as the script says (assistantStandIn.mjs sends the server's requests to it)
 │   ├── docs-images.mjs        The user guide's screenshots, into docs-site/docs/user-guide/img/ (npm run docs-images)
 │   ├── docs-image-index.mjs   The docs' picture indexes (Images and diagrams; Screens at a glance in the user guide), written by docusaurus.config.ts on each docs build or preview
 │   ├── docs-image-index.test.mjs Tests for it: anchors, finding pictures, the page

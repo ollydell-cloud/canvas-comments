@@ -23,6 +23,22 @@ const guide = (page: string) => `${DOCS}user-guide/${page}`;
 
 export const FEATURES: Feature[] = [
   {
+    id: "assistants",
+    title: "Ask an assistant in a comment",
+    summary:
+      "Pin a comment to something, mention **@Claude** and say what you want. It changes the canvas while everyone watches, then replies with what it did.",
+    points: [
+      "**@ChatGPT**, **@Gemini** and **@OpenRouter** too: sign in, and add your own API key",
+      "**@Ollama**, for a model the server runs itself, without a key",
+      "It knows what the comment is about, and everyone sees what it's working on",
+      "**Undo changes** in its reply takes back what it did",
+      "It works for a named person, within the same locks and limits as they have",
+    ],
+    shot: "assistant",
+    alt: "A poster that Claude has just made dark blue and yellow, beside the comment that asked for it and Claude's reply",
+    guide: `${guide("ai-assistant-widget/")}#ask-in-a-comment`,
+  },
+  {
     id: "canvas",
     title: "An infinite canvas",
     summary: "Pan and zoom over notes, checklists, videos, images and live 3D models from a library of 42, from 10% to 6,400%.",
@@ -60,6 +76,21 @@ export const FEATURES: Feature[] = [
     shot: "together",
     alt: "The comments panel with Jonas typing a reply, and his pointer by the bowl",
     guide: guide("conversations/"),
+  },
+  {
+    id: "design",
+    title: "Draw and lay out",
+    summary: "Shapes, text, frames and a pen, for a poster, a screen or a quick sketch, next to the comments about it.",
+    points: [
+      "Frames can keep what's in them in rows and columns",
+      "**Components**: change the original, and its linked copies follow",
+      "**Named colours**: change one, and everything that uses it changes",
+      "Add a web page by its address, or an SVG file, as items you can edit",
+      "Download a frame as a picture or a web page",
+    ],
+    shot: "design",
+    alt: "The poster's title selected, with its colour and options below, and the Layers panel listing what's in the poster",
+    guide: guide("shapes-and-text/"),
   },
   {
     id: "notes",
@@ -119,6 +150,7 @@ export const FEATURES: Feature[] = [
     points: [
       "Start from a canvas type, or a blank canvas",
       "Rename or copy any canvas; owners can lock or delete theirs",
+      "**Download as a file**, and **Open a file…** to make a canvas from one",
       "Links preview in Slack and elsewhere, and any site can embed a canvas",
     ],
     shot: "dashboard",
@@ -157,8 +189,8 @@ export const MORE: { title: string; text: string; href?: string }[] = [
     href: `${DOCS}technical/asyncapi/`,
   },
   {
-    title: "Ask an AI assistant",
-    text: "Connect Claude, Cursor or another assistant over MCP to summarise a canvas's comments, and, with your own access token, reply and add notes.",
+    title: "Connect your own assistant",
+    text: "Claude Code, Cursor or another assistant can read a canvas over MCP and, with your access token, comment on it and change it. You can also mention it in a comment.",
     href: guide("ai-assistants/"),
   },
 ];
